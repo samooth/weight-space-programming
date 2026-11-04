@@ -1,0 +1,8 @@
+{
+  "name": "weight-space-programming",
+  "private": true,
+  "description": "Research lab for Weight-Space Programming",
+  "scripts": {
+    "deploy:tutorial": "rsync -avz --delete tutorial/ user@server.com:/ruta/"
+  }
+}

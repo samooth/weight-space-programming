@@ -9,7 +9,16 @@ Serie de sesiones iniciáticas para aprender a leer, comparar y editar pesos de 
 3. [Tercera sesión: controles y baselines](sessions/03-controles.html)
 4. [Cuarta sesión: tarea sintética](sessions/04-tarea-sintetica.html)
 
-## Acceso rápido
+## Despliegue
+
+Publicar el tutorial en un servidor propio:
+
+```bash
+npm run deploy:tutorial
+```
+
+Esto ejecuta `rsync -avz --delete tutorial/ user@server.com:/ruta/`.  
+Configura tu clave SSH antes de usarlo.
 
 - [Hub interactivo](index.html)
 - [Laboratorios](labs/)
