@@ -247,6 +247,8 @@
     };
     reader.readAsText(input.files[0]);
   };
+
+  window.wspQuiz = function(inputId, expected, feedbackId){
     const inp = document.getElementById(inputId);
     const fb = document.getElementById(feedbackId);
     if (!inp || !fb) return;
