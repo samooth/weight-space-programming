@@ -15,11 +15,10 @@ from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 
+from . import __version__
 from .errors import WspError
 from .io import TensorBundle, save_bundle
 from .util import to_jsonable, utc_now, write_json
-
-__version__ = "0.1.0"
 
 
 @dataclass

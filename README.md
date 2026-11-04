@@ -82,6 +82,7 @@ docs/
   07-roadmap.md               16-week plan, roles, compute, decision gates
   08-reading-list.md          Annotated bibliography
   09-glossary.md              Shared vocabulary
+  10-web-studio.md            Interactive web workbench plan and Phase 1 status
 experiments/
   README.md                   Experiment template and index
   001-information-ladder/     What information in weights supports reading?
@@ -93,6 +94,7 @@ experiments/
 tools/
   README.md                   CLI, formats, edit operators, install notes
   wsp/                        numpy-first inspection/render/diff/edit package
+  wsp/templates/              self-contained interactive explorer page
   llm/                        function schemas, adapter, and agent prompt
   examples/                   tiny synthetic weights
   tests/                      standard-library test suite
@@ -103,7 +105,7 @@ notes/                        Dated lab notebook entries
 
 ## Status
 
-**Phase 0.5: protocol plus a v0 read/write toolbench.** The task schema, controls, and logging standard are documented. `tools/` now contains a dependency-light CLI and LLM adapter for manifests, statistics, budgeted rendering, semantic diffs, and manifest-producing edits, with a standard-library test suite. Behavioral probes, the benchmark runner, the microscope, and the audit tool are not implemented yet.
+**Phase 0.5: protocol plus a v0 read/write toolbench.** The task schema, controls, and logging standard are documented. `tools/` now contains a dependency-light CLI and LLM adapter for manifests, statistics, budgeted rendering, semantic diffs, manifest-producing edits, static HTML reports, and an offline interactive weight explorer (`wsp explore`), with a standard-library test suite. Behavioral probes, the benchmark runner, the microscope, and the audit tool are not implemented yet.
 
 The next milestone is to freeze WSP-Bench v0 and run the first information-ladder replication on a tiny open model. Current constraints: one 8 GB laptop GPU and limited free disk. Phase 1 is scoped to tiny networks and small open models; scaling requires additional compute.
 

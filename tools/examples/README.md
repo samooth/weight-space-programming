@@ -23,6 +23,12 @@ python -m wsp diff examples/tiny_mlp.json examples/tiny_mlp_edited.json
 # A self-contained human-readable HTML report.
 python -m wsp report examples/tiny_mlp.json --out /tmp/tiny_mlp.html
 
+# An offline interactive explorer, with an optional edited twin.
+python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp_explore.html
+python -m wsp explore examples/tiny_mlp.json \
+  --compare examples/tiny_mlp_edited.json \
+  --out /tmp/tiny_mlp_compare.html
+
 # Remove a direction from layer1.weight (4 output rows, so the vector has length 4).
 printf '1 0 0 0\n' > /tmp/direction.txt
 python -m wsp edit examples/tiny_mlp.json \

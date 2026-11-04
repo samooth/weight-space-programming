@@ -12,6 +12,7 @@ from . import __version__
 from .diff import diff_bundles
 from .edit import EditResult, graft, merge, project_out, prune, rank1, save_edit, scale
 from .errors import WspError
+from .explore import write_explore
 from .io import TensorBundle, load_bundle
 from .render import render_bundle
 from .report import write_report
@@ -253,10 +254,31 @@ def cmd_fingerprint(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_explore(args: argparse.Namespace) -> int:
+    bundle = _load(args.path, args.unsafe_torch_load)
+    compare = (
+        _load(args.compare, args.unsafe_torch_load)
+        if getattr(args, "compare", None)
+        else None
+    )
+    path = write_explore(
+        bundle,
+        args.out,
+        compare=compare,
+        title=args.title,
+        top_k=args.top_k,
+        max_elements=args.max_elements,
+        histogram_bins=args.histogram_bins,
+        max_svd_elements=args.max_svd_elements,
+    )
+    print(f"wrote {path}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wsp",
-        description="Inspect, render, diff, and edit neural network weights.",
+        description="Inspect, render, diff, edit, and explore neural network weights.",
     )
     parser.add_argument("--version", action="version", version=f"wsp {__version__}")
 
@@ -366,6 +388,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-heatmap", type=int, default=64)
     p.add_argument("--top-k", type=int, default=8)
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser(
+        "explore",
+        parents=[loader],
+        help="write a self-contained interactive HTML weight explorer",
+    )
+    p.add_argument("path")
+    p.add_argument("--out", required=True, help="output HTML path")
+    p.add_argument("--compare", help="edited bundle to compare against")
+    p.add_argument("--title")
+    p.add_argument("--top-k", type=int, default=32, help="singular values and outliers to embed")
+    p.add_argument(
+        "--max-elements",
+        type=int,
+        default=200_000,
+        help="maximum embedded elements across base and compare bundles",
+    )
+    p.add_argument("--histogram-bins", type=int, default=64)
+    p.add_argument("--max-svd-elements", type=int, default=1_000_000)
+    p.set_defaults(func=cmd_explore)
 
     p = sub.add_parser("fingerprint", parents=[loader], help="print a deterministic weight hash")
     p.add_argument("path")

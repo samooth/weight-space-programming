@@ -14,12 +14,16 @@ claiming that an edit works.
 
 ## Status
 
-- Version: `0.1.0`
+- Version: `0.2.0`
 - Python: `>=3.9`
 - Core dependency: `numpy`
 - Optional: `safetensors`, `torch`
 - Designed for tiny models first (the examples are a 26-parameter MLP). The tools
   are CPU-only and do not need the 8 GB GPU.
+
+The CLI covers inspection, rendering, diffing, edits, static reports, and a
+self-contained interactive explorer. Behavioral probes, a benchmark runner, and a
+local streaming server are still planned.
 
 Nothing in this repository installs packages automatically. The commands below are
 documentation; run them yourself in an environment you control.
@@ -81,6 +85,12 @@ python -m wsp diff examples/tiny_mlp.json examples/tiny_mlp_edited.json
 # Self-contained HTML report for a human.
 python -m wsp report examples/tiny_mlp.json --out /tmp/tiny_mlp.html
 
+# Interactive, offline weight explorer (single HTML file).
+python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp_explore.html
+python -m wsp explore examples/tiny_mlp.json \
+  --compare examples/tiny_mlp_edited.json \
+  --out /tmp/tiny_mlp_compare.html
+
 # Remove one direction from a 4x3 weight matrix.
 printf '1 0 0 0\n' > /tmp/direction.txt
 python -m wsp edit examples/tiny_mlp.json \
@@ -128,6 +138,7 @@ with `weights_only=True`. Do not use it on untrusted files.
 | `merge BASE OTHER` | Interpolate or task-arithmetic merge. | `--alpha`, `--mode`, `--out`, `--manifest` |
 | `graft BASE DONOR` | Copy named tensors from a donor. | `--tensors`, `--out`, `--manifest` |
 | `report PATH` | Self-contained static HTML report. | `--out`, `--title`, `--max-heatmap`, `--top-k` |
+| `explore PATH` | Self-contained interactive HTML explorer; optional edited twin. | `--out`, `--compare`, `--title`, `--top-k`, `--max-elements`, `--histogram-bins`, `--max-svd-elements` |
 | `fingerprint PATH` | Print the deterministic bundle hash. | none |
 
 Every command accepts `--help`.
@@ -153,6 +164,58 @@ Example:
 python -m wsp render model.safetensors --mode auto --budget 8000
 python -m wsp render model.safetensors --mode topk --top-k 128 --budget 16000
 ```
+
+## Interactive explorer
+
+`wsp explore` writes one offline HTML file for visual inspection:
+
+```bash
+python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp.html
+```
+
+Open it in a browser. It needs no server, network access, CDN, or build step. The
+page embeds the bundle, its statistics, spectra, histograms, budgeted LLM renders,
+and the manifest in a JSON payload. It is read-only.
+
+What is linked:
+
+- the tensor tree filters names and selects a tensor;
+- the heatmap has a hover lens, zoom, and row/column selection;
+- the inspector shows norms, moments, sparsity, effective rank, condition number,
+  outlier rows/columns, and the current row/column norms;
+- the LLM panel shows the selected tensor card, the global summary, or the global
+  cards, with estimated tokens and truncation state;
+- the JSON button exports the current selection, statistics, fingerprints, and
+  manifest; the manifest button exports the base manifest;
+- the URL hash restores tensor, view, mode, zoom, row, and column.
+
+With an edited twin, add the diff toggle:
+
+```bash
+python -m wsp explore examples/tiny_mlp.json \
+  --compare examples/tiny_mlp_edited.json \
+  --out /tmp/tiny_mlp_compare.html
+```
+
+Base, edited, and delta views share the same canvas. The delta view is edited
+minus base. Spectra and histograms switch to the edited or delta distribution when
+available. Shape mismatches and missing tensors are labelled rather than guessed.
+
+Keyboard: `+`/`-` zoom, `0` resets zoom, `j`/`k` move through tensors.
+
+Phase 1 limits:
+
+- the default cap is 200,000 embedded elements across base and compare bundles
+  (`--max-elements`); larger bundles need the planned streaming server;
+- display grids downsample to at most 512 x 512 and label the aggregation;
+- 1-D, 3-D, and higher tensors are shown as an explicitly labelled flattened
+  preview;
+- SVD is skipped above `--max-svd-elements` (default one million elements);
+- the page has a restrictive CSP, makes no network requests, and inserts tensor
+  names as text rather than HTML.
+
+The design and Phase 2-4 plan are in
+[`../docs/10-web-studio.md`](../docs/10-web-studio.md).
 
 ## Edit operators
 
@@ -260,8 +323,8 @@ python -m unittest discover -s tests -v
 ```
 
 It covers JSON/NPZ/directory round-trips, fingerprints, statistics, diffs, all edit
-operators, merge/graft, rendering budgets, the HTML report, and the LLM adapter
-dispatch.
+operators, merge/graft, rendering budgets, the HTML report, the interactive
+explorer payload and HTML, and the LLM adapter dispatch.
 
 ## Limitations
 
@@ -283,6 +346,9 @@ dispatch.
 - **Directory output is not a generic `.npy` tree.** It includes `tensor_index.json`
   (and `metadata.json` when present); other readers should skip those files.
 - **The HTML report is static.** No JavaScript, no external assets, no interactivity.
+- **The explorer is a snapshot, not a live server.** It embeds values into one HTML
+  file, defaults to a 200,000-element cap, downsamples large grids, and cannot run
+  forward passes or apply edits.
 - **The adapter is not a security boundary.** Sandboxing and path policy belong to the
   agent harness.
 
@@ -290,6 +356,8 @@ dispatch.
 
 Planned, not implemented:
 
+- `serve`: localhost-only streaming workbench with lazy tensor slices and edit
+  preview (Phase 2 of [`../docs/10-web-studio.md`](../docs/10-web-studio.md));
 - `probe`: activation and attention probes with cached forward passes;
 - `bench`: WSP-Bench task runner and artifact-complete result records;
 - `microscope`: attention/MLP circuit views and head-level summaries;
