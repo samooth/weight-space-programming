@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Laboratorio lado a lado | WSP Tutorial</title>
+<link rel="stylesheet" href="../assets/tutorial.css" />
+<style>
+  .dual{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0}
+  @media (max-width:900px){.dual{grid-template-columns:1fr}}
+  .dual iframe{width:100%;height:640px;border:1px solid var(--border);border-radius:12px;background:#fff}
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<canvas id="bg-canvas"></canvas>
+<div class="grid-overlay"></div>
+<div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
+
+<nav class="top">
+  <div class="inner">
+    <div class="logo"><div class="mark">W</div>WSP Tutorial</div>
+    <div class="navlinks"><a href="../index.html">Hub</a></div>
+    <a class="navcta" href="../index.html">Volver</a>
+  </div>
+</nav>
+
+<main id="main">
+<section style="padding-top:110px">
+  <div class="container">
+    <div class="hero-kicker"><span class="dot"></span> Laboratorio comparativo</div>
+    <h2 class="title reveal">Lado a <span class="grad">lado</span></h2>
+    <p class="lead reveal delay-1">Compara dos exploradores. Abre ambos en pestañas para sincronizar selección manualmente.</p>
+    <div class="dual">
+      <iframe src="tiny_mlp_explore.html" title="Base"></iframe>
+      <iframe src="tiny_mlp_compare.html" title="Comparación"></iframe>
+    </div>
+    <div class="card reveal" style="max-width:640px">
+      <h3>Consejo</h3>
+      <p style="color:var(--muted)">Usa el hash de URL (<code>#tensor=...&view=delta&mode=delta</code>) para abrir ambos en el mismo estado.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer><div class="container"><span>Laboratorio lado a lado</span></div></footer>
+<script src="../assets/tutorial.js"></script>
+</body>
+</html>
