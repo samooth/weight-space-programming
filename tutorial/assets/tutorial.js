@@ -210,7 +210,26 @@
     b.addEventListener('click', window.exportSession);
   });
 
-  window.wspQuiz = function(inputId, expected, feedbackId){
+  // --- client-side validation ---
+  window.validateFingerprint = function(inputId, expected, feedbackId){
+    const input = document.getElementById(inputId);
+    const fb = document.getElementById(feedbackId);
+    if (!input || !input.files || !input.files.length){ if(fb){fb.textContent='Selecciona un archivo.';fb.className='feedback bad';} return; }
+    const reader = new FileReader();
+    reader.onload = function(e){
+      try{
+        const data = JSON.parse(e.target.result);
+        const fp = (data.meta && data.meta.fingerprint) || data.fingerprint;
+        if (fb){
+          if (fp === expected){ fb.textContent='Fingerprint válido.'; fb.className='feedback ok'; }
+          else { fb.textContent='No coincide. Esperado: '+expected; fb.className='feedback bad'; }
+        }
+      }catch(err){
+        if (fb){ fb.textContent='JSON inválido.'; fb.className='feedback bad'; }
+      }
+    };
+    reader.readAsText(input.files[0]);
+  };
     const inp = document.getElementById(inputId);
     const fb = document.getElementById(feedbackId);
     if (!inp || !fb) return;
