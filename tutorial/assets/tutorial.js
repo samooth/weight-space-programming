@@ -200,7 +200,13 @@
   if (modeBtn){
     modeBtn.addEventListener('click', ()=>applyMode(!document.body.classList.contains('deep-mode')));
   }
-  // --- export session ---
+  // --- progressive unlocking ---
+  (function(){
+    const p = loadProgress();
+    const s1done = Object.keys(p).some(k=>k.startsWith('s1-') && p[k]===true);
+    const s2 = document.getElementById('session-s2');
+    if (s2 && !s1done){ s2.classList.add('locked'); s2.setAttribute('aria-disabled','true'); s2.href = '#'; }
+  })();
   window.exportSession = function(){
     const p = loadProgress();
     const notesEl = document.getElementById('session-notes');
