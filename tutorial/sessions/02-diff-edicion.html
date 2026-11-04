@@ -86,7 +86,15 @@
       <div id="q2fb" class="feedback" aria-live="polite"></div>
     </div>
 
-    <div class="step-card" data-step="s2-step3" id="lab">
+    <div class="quiz" data-step="s2-pred">
+      <h3 style="margin-bottom:8px">Predicción antes de revelar</h3>
+      <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Qué tensor cambió en el gemelo? Escribe el nombre exacto.</p>
+      <input id="pred1" placeholder="tensor" />
+      <button onclick="checkPrediction()">Comprobar</button>
+      <div id="pred1fb" class="feedback" aria-live="polite"></div>
+    </div>
+
+    <div class="step-card" data-step="s2-step3" id="lab" style="display:none">
       <div class="step-head">
         <div class="step-num">3</div>
         <h3>Laboratorio: fila anulada</h3>
@@ -172,5 +180,21 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_projected.npz</pre>
 </footer>
 
 <script src="../assets/tutorial.js"></script>
+
+<script>
+function checkPrediction(){
+  const v=document.getElementById('pred1').value.trim().toLowerCase();
+  const fb=document.getElementById('pred1fb');
+  if(v==='layer1.weight'){
+    fb.textContent='Correcto. Ahora inspecciona el delta.';
+    fb.className='feedback ok';
+    document.getElementById('lab').style.display='block';
+  } else {
+    fb.textContent='No. Revisa el diff y vuelve a intentar.';
+    fb.className='feedback bad';
+  }
+}
+</script>
+
 </body>
 </html>
