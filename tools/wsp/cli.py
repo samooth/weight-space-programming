@@ -1,0 +1,390 @@
+"""Command-line interface for the WSP tools."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Optional, Sequence
+
+from . import __version__
+from .diff import diff_bundles
+from .edit import EditResult, graft, merge, project_out, prune, rank1, save_edit, scale
+from .errors import WspError
+from .io import TensorBundle, load_bundle
+from .render import render_bundle
+from .report import write_report
+from .stats import bundle_stats, format_stats_text
+from .util import load_vector, parse_indices, to_jsonable, write_text
+
+
+def _load(path: str, unsafe_torch_load: bool = False) -> TensorBundle:
+    return load_bundle(path, unsafe_torch_load=unsafe_torch_load)
+
+
+def _default_manifest_path(out: str) -> Path:
+    path = Path(out)
+    return path.with_name(path.name + ".manifest.json")
+
+
+def _output(args: argparse.Namespace, text: str, obj: Optional[Any] = None) -> None:
+    """Print to stdout or write to ``--out``.
+
+    For commands whose ``--out`` is a report file, this writes the report. For
+    edit/merge/graft, the output model is handled separately.
+    """
+
+    as_json = bool(getattr(args, "json", False)) and obj is not None
+    if as_json:
+        payload = json.dumps(to_jsonable(obj), indent=2) + "\n"
+    else:
+        payload = text.rstrip() + "\n"
+    out = getattr(args, "out", None)
+    if out:
+        write_text(out, payload)
+        print(f"wrote {out}")
+    else:
+        print(payload, end="")
+
+
+def _print_edit(result: EditResult, out: str, manifest_path: Path, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(to_jsonable(result.to_dict()), indent=2))
+        return
+    print(result.summary)
+    print(f"wrote {out}")
+    print(f"manifest {manifest_path}")
+
+
+def cmd_manifest(args: argparse.Namespace) -> int:
+    bundle = _load(args.path, args.unsafe_torch_load)
+    manifest = bundle.manifest(include_fingerprint=not args.no_hash)
+    lines = [
+        "# WSP manifest",
+        f"source: {bundle.source}",
+        f"tensor_count: {manifest['tensor_count']}",
+        f"total_parameters: {manifest['total_parameters']:,}",
+        f"total_bytes: {manifest['total_bytes']:,}",
+    ]
+    if "fingerprint" in manifest:
+        lines.append(f"fingerprint: {manifest['fingerprint']}")
+    lines.append("")
+    lines.append("name | shape | dtype | params | bytes")
+    for item in manifest["tensors"]:
+        lines.append(
+            "{} | {} | {} | {} | {}".format(
+                item["name"], tuple(item["shape"]), item["dtype"], item["numel"], item["nbytes"]
+            )
+        )
+    _output(args, "\n".join(lines), manifest)
+    return 0
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    bundle = _load(args.path, args.unsafe_torch_load)
+    rows = [
+        {
+            "name": name,
+            "shape": list(arr.shape),
+            "dtype": str(arr.dtype),
+            "numel": int(arr.size),
+            "nbytes": int(arr.nbytes),
+        }
+        for name, arr in bundle.tensors.items()
+    ]
+    lines = ["name | shape | dtype | params"]
+    for row in rows:
+        lines.append(
+            "{} | {} | {} | {}".format(
+                row["name"], tuple(row["shape"]), row["dtype"], row["numel"]
+            )
+        )
+    _output(args, "\n".join(lines), rows)
+    return 0
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    bundle = _load(args.path, args.unsafe_torch_load)
+    stats, summary = bundle_stats(
+        bundle,
+        top_k=args.top_k,
+        max_svd_elements=args.max_svd_elements,
+        compute_svd=not args.no_svd,
+    )
+    text_parts = [
+        f"# source: {bundle.source}",
+        f"# fingerprint: {bundle.fingerprint() if not args.no_hash else 'skipped'}",
+        format_stats_text(stats, summary, max_tensors=args.max_tensors),
+    ]
+    obj = {
+        "source": bundle.source,
+        "fingerprint": None if args.no_hash else bundle.fingerprint(),
+        "summary": summary,
+        "tensors": [s.to_dict() for s in stats],
+    }
+    _output(args, "\n".join(text_parts), obj)
+    return 0
+
+
+def cmd_render(args: argparse.Namespace) -> int:
+    bundle = _load(args.path, args.unsafe_torch_load)
+    rendered = render_bundle(
+        bundle,
+        mode=args.mode,
+        budget=args.budget,
+        top_k=args.top_k,
+        full_max_elements=args.full_max_elements,
+        sparse_quantile=args.sparse_quantile,
+    )
+    obj = rendered.to_dict()
+    obj["source"] = bundle.source
+    _output(args, rendered.text, obj)
+    return 0
+
+
+def cmd_diff(args: argparse.Namespace) -> int:
+    base = _load(args.base, args.unsafe_torch_load)
+    edited = _load(args.edited, args.unsafe_torch_load)
+    report = diff_bundles(
+        base,
+        edited,
+        top_k=args.top_k,
+        max_svd_elements=args.max_svd_elements,
+        compute_svd=not args.no_svd,
+        include_fingerprint=not args.no_hash,
+    )
+    _output(args, report.to_text(), report.to_dict())
+    return 0
+
+
+def cmd_edit(args: argparse.Namespace) -> int:
+    bundle = _load(args.path, args.unsafe_torch_load)
+    if not args.tensor:
+        raise WspError("--tensor is required for edit")
+    if args.op == "project_out":
+        if not args.direction:
+            raise WspError("--direction is required for project_out")
+        axis = args.axis or "output"
+        result = project_out(
+            bundle,
+            args.tensor,
+            load_vector(args.direction),
+            axis=axis,
+            strength=args.strength,
+        )
+    elif args.op == "scale":
+        arr = bundle.get(args.tensor)
+        if arr.ndim == 1:
+            size = arr.shape[0]
+        elif arr.ndim == 2:
+            axis = args.axis or "rows"
+            size = arr.shape[0] if axis == "rows" else arr.shape[1]
+        else:
+            raise WspError(f"{args.tensor}: scale requires a 1-D or 2-D tensor")
+        indices = parse_indices(args.indices, size) if args.indices else None
+        result = scale(
+            bundle,
+            args.tensor,
+            factor=args.factor,
+            indices=indices,
+            axis=args.axis or "rows",
+        )
+    elif args.op == "rank1":
+        if not args.u or not args.v:
+            raise WspError("--u and --v are required for rank1")
+        result = rank1(
+            bundle,
+            args.tensor,
+            load_vector(args.u),
+            load_vector(args.v),
+            strength=args.strength,
+        )
+    elif args.op == "prune":
+        result = prune(bundle, args.tensor, fraction=args.fraction)
+    else:
+        raise WspError(f"unknown edit operator: {args.op}")
+
+    manifest_path = Path(args.manifest) if args.manifest else _default_manifest_path(args.out)
+    save_edit(result, args.out, manifest_path)
+    _print_edit(result, args.out, manifest_path, args.json)
+    return 0
+
+
+def cmd_merge(args: argparse.Namespace) -> int:
+    base = _load(args.base, args.unsafe_torch_load)
+    other = _load(args.other, args.unsafe_torch_load)
+    result = merge(base, other, alpha=args.alpha, mode=args.mode)
+    manifest_path = Path(args.manifest) if args.manifest else _default_manifest_path(args.out)
+    save_edit(result, args.out, manifest_path)
+    _print_edit(result, args.out, manifest_path, args.json)
+    return 0
+
+
+def cmd_graft(args: argparse.Namespace) -> int:
+    base = _load(args.base, args.unsafe_torch_load)
+    donor = _load(args.donor, args.unsafe_torch_load)
+    names = [item.strip() for item in args.tensors.split(",") if item.strip()]
+    if not names:
+        raise WspError("--tensors must name at least one tensor")
+    result = graft(base, donor, names)
+    manifest_path = Path(args.manifest) if args.manifest else _default_manifest_path(args.out)
+    save_edit(result, args.out, manifest_path)
+    _print_edit(result, args.out, manifest_path, args.json)
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    bundle = _load(args.path, args.unsafe_torch_load)
+    path = write_report(
+        bundle,
+        args.out,
+        title=args.title,
+        max_heatmap=args.max_heatmap,
+        top_k=args.top_k,
+    )
+    print(f"wrote {path}")
+    return 0
+
+
+def cmd_fingerprint(args: argparse.Namespace) -> int:
+    bundle = _load(args.path, args.unsafe_torch_load)
+    print(bundle.fingerprint())
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="wsp",
+        description="Inspect, render, diff, and edit neural network weights.",
+    )
+    parser.add_argument("--version", action="version", version=f"wsp {__version__}")
+
+    loader = argparse.ArgumentParser(add_help=False)
+    loader.add_argument(
+        "--unsafe-torch-load",
+        action="store_true",
+        help="allow unsafe torch.load for checkpoints that fail weights_only=True",
+    )
+
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("manifest", parents=[loader], help="describe tensors and hashes")
+    p.add_argument("path")
+    p.add_argument("--no-hash", action="store_true", help="skip the expensive full fingerprint")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write JSON or text to this path")
+    p.set_defaults(func=cmd_manifest)
+
+    p = sub.add_parser("list", parents=[loader], help="list tensor names and shapes")
+    p.add_argument("path")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write output to this path")
+    p.set_defaults(func=cmd_list)
+
+    p = sub.add_parser("inspect", parents=[loader], help="activation-free weight statistics")
+    p.add_argument("path")
+    p.add_argument("--top-k", type=int, default=8, help="top rows/cols/singular values to report")
+    p.add_argument("--max-tensors", type=int, default=None, help="limit the number of tensor lines")
+    p.add_argument("--max-svd-elements", type=int, default=1_000_000)
+    p.add_argument("--no-svd", action="store_true")
+    p.add_argument("--no-hash", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write output to this path")
+    p.set_defaults(func=cmd_inspect)
+
+    p = sub.add_parser("render", parents=[loader], help="budget-aware text rendering for LLMs")
+    p.add_argument("path")
+    p.add_argument(
+        "--mode",
+        choices=["auto", "full", "summary", "cards", "topk", "sparse"],
+        default="auto",
+    )
+    p.add_argument("--budget", type=int, default=8000, help="estimated token budget")
+    p.add_argument("--top-k", type=int, default=64)
+    p.add_argument("--full-max-elements", type=int, default=200_000)
+    p.add_argument("--sparse-quantile", type=float, default=0.99)
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write output to this path")
+    p.set_defaults(func=cmd_render)
+
+    p = sub.add_parser("diff", parents=[loader], help="semantic diff between two weight bundles")
+    p.add_argument("base")
+    p.add_argument("edited")
+    p.add_argument("--top-k", type=int, default=8)
+    p.add_argument("--max-svd-elements", type=int, default=1_000_000)
+    p.add_argument("--no-svd", action="store_true")
+    p.add_argument("--no-hash", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write output to this path")
+    p.set_defaults(func=cmd_diff)
+
+    p = sub.add_parser("edit", parents=[loader], help="apply a weight edit primitive")
+    p.add_argument("path")
+    p.add_argument(
+        "--op",
+        choices=["project_out", "scale", "rank1", "prune"],
+        required=True,
+    )
+    p.add_argument("--tensor", required=True)
+    p.add_argument("--direction", help="direction vector file (.npy, .json, or text)")
+    p.add_argument("--axis", help="output/input for project_out; rows/cols for scale")
+    p.add_argument("--strength", type=float, default=1.0)
+    p.add_argument("--factor", type=float, default=2.0)
+    p.add_argument("--indices", help="comma-separated indices or ranges, e.g. 1,3,5-7")
+    p.add_argument("--fraction", type=float, default=0.1)
+    p.add_argument("--u", help="left vector file for rank1")
+    p.add_argument("--v", help="right vector file for rank1")
+    p.add_argument("--out", required=True, help="output weight file")
+    p.add_argument("--manifest", help="manifest path (default: <out>.manifest.json)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_edit)
+
+    p = sub.add_parser("merge", parents=[loader], help="interpolate or task-arithmetic merge")
+    p.add_argument("base")
+    p.add_argument("other")
+    p.add_argument("--alpha", type=float, default=0.5)
+    p.add_argument("--mode", choices=["interpolate", "task_arithmetic"], default="interpolate")
+    p.add_argument("--out", required=True, help="output weight file")
+    p.add_argument("--manifest", help="manifest path (default: <out>.manifest.json)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_merge)
+
+    p = sub.add_parser("graft", parents=[loader], help="copy named tensors from a donor model")
+    p.add_argument("base")
+    p.add_argument("donor")
+    p.add_argument("--tensors", required=True, help="comma-separated tensor names")
+    p.add_argument("--out", required=True, help="output weight file")
+    p.add_argument("--manifest", help="manifest path (default: <out>.manifest.json)")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_graft)
+
+    p = sub.add_parser("report", parents=[loader], help="write a self-contained HTML report")
+    p.add_argument("path")
+    p.add_argument("--out", required=True, help="output HTML path")
+    p.add_argument("--title")
+    p.add_argument("--max-heatmap", type=int, default=64)
+    p.add_argument("--top-k", type=int, default=8)
+    p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("fingerprint", parents=[loader], help="print a deterministic weight hash")
+    p.add_argument("path")
+    p.set_defaults(func=cmd_fingerprint)
+
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except WspError as exc:
+        print(f"wsp: error: {exc}", file=sys.stderr)
+        return 2
+    except BrokenPipeError:
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

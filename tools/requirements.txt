@@ -1,0 +1,2 @@
+# Core dependency. The tools run without PyTorch or safetensors for JSON/NPZ files.
+numpy>=1.23

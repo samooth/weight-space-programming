@@ -1,0 +1,416 @@
+"""Loading and saving weight bundles.
+
+A ``TensorBundle`` is the common format used by every tool: an ordered mapping
+from tensor names to numpy arrays, plus optional metadata and a source path.
+
+Supported input formats
+-----------------------
+``.npz``          NumPy archive (recommended for tiny models)
+``.safetensors``  safetensors (recommended for real checkpoints)
+``.json``         nested lists or ``{"metadata": ..., "tensors": {...}}``
+``.pt/.pth/.bin`` PyTorch checkpoint (optional dependency)
+``.npy``          a single tensor
+directory         a tree of ``.npy`` files, named by relative path
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, Iterable, Iterator, Mapping, Optional
+
+import numpy as np
+
+from .errors import WspError
+from .util import read_json, to_jsonable, write_json
+
+
+@dataclass
+class TensorBundle:
+    """An ordered collection of named tensors."""
+
+    tensors: "OrderedDict[str, np.ndarray]"
+    metadata: Dict[str, Any] = field(default_factory=dict)
+    source: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        normalized: "OrderedDict[str, np.ndarray]" = OrderedDict()
+        for name, value in self.tensors.items():
+            arr = np.asarray(value)
+            if arr.dtype.kind not in "fiubc":
+                raise WspError(
+                    f"tensor {name!r} has unsupported dtype {arr.dtype}; "
+                    "tensors must be numeric (float, int, uint, bool, or complex)"
+                )
+            normalized[str(name)] = arr
+        self.tensors = normalized
+
+    @property
+    def total_parameters(self) -> int:
+        return int(sum(int(arr.size) for arr in self.tensors.values()))
+
+    @property
+    def total_bytes(self) -> int:
+        return int(sum(int(arr.nbytes) for arr in self.tensors.values()))
+
+    def names(self) -> list:
+        return list(self.tensors.keys())
+
+    def get(self, name: str) -> np.ndarray:
+        try:
+            return self.tensors[name]
+        except KeyError as exc:
+            available = ", ".join(self.names()[:8])
+            if len(self.tensors) > 8:
+                available += ", ..."
+            raise WspError(f"tensor {name!r} not found; available: {available}") from exc
+
+    def subset(self, names: Iterable[str]) -> "TensorBundle":
+        selected: "OrderedDict[str, np.ndarray]" = OrderedDict()
+        for name in names:
+            selected[name] = self.get(name)
+        return TensorBundle(selected, dict(self.metadata), self.source)
+
+    def fingerprint(self) -> str:
+        """Deterministic hash over names, shapes, dtypes, and raw bytes."""
+
+        digest = hashlib.sha256()
+        for name, arr in self.tensors.items():
+            contiguous = np.ascontiguousarray(arr)
+            digest.update(name.encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(str(contiguous.shape).encode("ascii"))
+            digest.update(b"\0")
+            digest.update(str(contiguous.dtype).encode("ascii"))
+            digest.update(b"\0")
+            digest.update(contiguous.tobytes(order="C"))
+        return "sha256:" + digest.hexdigest()
+
+    def manifest(self, include_fingerprint: bool = True) -> Dict[str, Any]:
+        tensors = []
+        for name, arr in self.tensors.items():
+            tensors.append(
+                {
+                    "name": name,
+                    "shape": list(arr.shape),
+                    "dtype": str(arr.dtype),
+                    "numel": int(arr.size),
+                    "nbytes": int(arr.nbytes),
+                }
+            )
+        result: Dict[str, Any] = {
+            "source": self.source,
+            "tensor_count": len(self.tensors),
+            "total_parameters": self.total_parameters,
+            "total_bytes": self.total_bytes,
+            "tensors": tensors,
+            "metadata": dict(self.metadata),
+        }
+        if include_fingerprint:
+            result["fingerprint"] = self.fingerprint()
+        return result
+
+
+def load_bundle(path: Path | str, unsafe_torch_load: bool = False) -> TensorBundle:
+    """Load a weight bundle from a file or directory."""
+
+    p = Path(path).expanduser()
+    if not p.exists():
+        raise WspError(f"path not found: {p}")
+    if p.is_dir():
+        return _load_directory(p)
+    suffix = p.suffix.lower()
+    if suffix == ".npz":
+        return _load_npz(p)
+    if suffix == ".safetensors":
+        return _load_safetensors(p)
+    if suffix == ".json":
+        return _load_json(p)
+    if suffix in {".pt", ".pth", ".bin"}:
+        return _load_torch(p, unsafe=unsafe_torch_load)
+    if suffix == ".npy":
+        return TensorBundle(OrderedDict([("tensor", np.load(p, allow_pickle=False))]), source=str(p))
+    raise WspError(
+        f"unsupported format {suffix!r}; use .npz, .safetensors, .json, .pt, .pth, .bin, .npy, or a directory of .npy files"
+    )
+
+
+def save_bundle(bundle: TensorBundle, path: Path | str, compress: bool = False) -> None:
+    """Save a bundle, choosing the format from the output suffix."""
+
+    p = Path(path).expanduser()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    suffix = p.suffix.lower()
+    if suffix == ".npz":
+        payload = {name: np.ascontiguousarray(arr) for name, arr in bundle.tensors.items()}
+        if bundle.metadata:
+            payload["__wsp_metadata__"] = np.asarray(
+                json.dumps(to_jsonable(bundle.metadata))
+            )
+        if compress:
+            np.savez_compressed(p, **payload)
+        else:
+            np.savez(p, **payload)
+        return
+    if suffix == ".safetensors":
+        try:
+            from safetensors.numpy import save_file
+        except ImportError as exc:
+            raise WspError(
+                "saving .safetensors requires the optional dependency; install with "
+                "`pip install -e '.[safetensors]'` from the tools directory"
+            ) from exc
+        payload = {name: np.ascontiguousarray(arr) for name, arr in bundle.tensors.items()}
+        metadata = {str(k): str(v) for k, v in bundle.metadata.items()}
+        save_file(payload, str(p), metadata=metadata or None)
+        return
+    if suffix == ".json":
+        write_json(p, _bundle_to_json(bundle))
+        return
+    if p.is_dir() or suffix == "":
+        _save_directory(bundle, p)
+        return
+    if suffix == ".npy":
+        if len(bundle.tensors) != 1:
+            raise WspError("cannot save a multi-tensor bundle as a single .npy file")
+        np.save(p, next(iter(bundle.tensors.values())))
+        return
+    raise WspError(
+        f"unsupported output format {suffix!r}; use .npz, .safetensors, .json, .npy, or a directory"
+    )
+
+
+def _load_npz(path: Path) -> TensorBundle:
+    try:
+        data = np.load(path, allow_pickle=False)
+    except Exception as exc:  # numpy raises several unrelated exception types
+        raise WspError(f"could not read {path}: {exc}") from exc
+    metadata: Dict[str, Any] = {}
+    tensors: "OrderedDict[str, np.ndarray]" = OrderedDict()
+    with data:
+        for name in data.files:
+            if name == "__wsp_metadata__":
+                try:
+                    metadata = dict(json.loads(str(data[name].item())))
+                except Exception as exc:
+                    raise WspError(f"{path}: invalid embedded metadata: {exc}") from exc
+                continue
+            tensors[name] = np.asarray(data[name])
+    return TensorBundle(tensors, metadata=metadata, source=str(path))
+
+
+def _load_safetensors(path: Path) -> TensorBundle:
+    try:
+        from safetensors import safe_open
+    except ImportError as exc:
+        raise WspError(
+            "reading .safetensors requires the optional dependency; install with "
+            "`pip install -e '.[safetensors]'` from the tools directory"
+        ) from exc
+
+    metadata: Dict[str, Any] = {}
+    tensors: "OrderedDict[str, np.ndarray]" = OrderedDict()
+    try:
+        with safe_open(str(path), framework="numpy") as handle:
+            metadata = dict(handle.metadata() or {})
+            for name in handle.keys():
+                tensors[name] = np.asarray(handle.get_tensor(name))
+        return TensorBundle(tensors, metadata=metadata, source=str(path))
+    except Exception as numpy_error:
+        # Some dtypes (notably bfloat16) are not supported by the numpy backend.
+        try:
+            from safetensors.torch import load_file
+
+            raw = load_file(str(path), device="cpu")
+        except ImportError as exc:
+            raise WspError(
+                f"could not read {path} with the numpy backend ({numpy_error}); "
+                "install torch for bfloat16 support: `pip install -e '.[torch]'`"
+            ) from exc
+        tensors = OrderedDict((name, _torch_to_numpy(tensor)) for name, tensor in raw.items())
+        return TensorBundle(tensors, metadata=metadata, source=str(path))
+
+
+def _load_json(path: Path) -> TensorBundle:
+    raw = read_json(path)
+    metadata: Dict[str, Any] = {}
+    if isinstance(raw, dict) and "tensors" in raw:
+        metadata = dict(raw.get("metadata") or {})
+        payload = raw["tensors"]
+    else:
+        payload = raw
+
+    if isinstance(payload, list):
+        payload = {"tensor": payload}
+    if not isinstance(payload, Mapping):
+        raise WspError(f"{path}: expected a JSON object of tensor names to arrays")
+
+    tensors: "OrderedDict[str, np.ndarray]" = OrderedDict()
+    for name, value in payload.items():
+        if isinstance(value, Mapping) and "data" in value:
+            data = value["data"]
+            arr = np.asarray(data)
+            shape = value.get("shape")
+            if shape is not None:
+                try:
+                    arr = arr.reshape(tuple(int(x) for x in shape))
+                except Exception as exc:
+                    raise WspError(f"{path}: tensor {name!r} has invalid shape {shape!r}") from exc
+            dtype = value.get("dtype")
+            if dtype is not None:
+                try:
+                    arr = arr.astype(dtype)
+                except Exception as exc:
+                    raise WspError(f"{path}: tensor {name!r} has invalid dtype {dtype!r}") from exc
+        else:
+            arr = np.asarray(value)
+        if arr.dtype == object:
+            raise WspError(f"{path}: tensor {name!r} is ragged or non-numeric")
+        tensors[str(name)] = arr
+    return TensorBundle(tensors, metadata=metadata, source=str(path))
+
+
+def _load_torch(path: Path, unsafe: bool = False) -> TensorBundle:
+    try:
+        import torch
+    except ImportError as exc:
+        raise WspError(
+            "reading .pt/.pth/.bin requires the optional dependency; install with "
+            "`pip install -e '.[torch]'` from the tools directory"
+        ) from exc
+
+    obj: Any
+    try:
+        obj = torch.load(str(path), map_location="cpu", weights_only=True)
+    except TypeError:
+        # Older PyTorch versions do not support weights_only.
+        if not unsafe:
+            raise WspError(
+                "this PyTorch version cannot load with weights_only=True; "
+                "re-run with --unsafe-torch-load if you trust the file"
+            )
+        obj = torch.load(str(path), map_location="cpu")
+    except Exception as exc:
+        if not unsafe:
+            raise WspError(
+                f"safe PyTorch load failed for {path} ({exc}); "
+                "re-run with --unsafe-torch-load only if you trust the file"
+            ) from exc
+        obj = torch.load(str(path), map_location="cpu")
+
+    tensors: "OrderedDict[str, np.ndarray]" = OrderedDict()
+    for name, tensor in _walk_torch(obj):
+        tensors[name] = _torch_to_numpy(tensor)
+    if not tensors:
+        raise WspError(f"{path}: no tensors found in the checkpoint")
+    return TensorBundle(tensors, metadata={"format": "torch"}, source=str(path))
+
+
+def _walk_torch(obj: Any, prefix: str = "") -> Iterator[tuple]:
+    import torch
+
+    if isinstance(obj, torch.Tensor):
+        yield prefix or "tensor", obj
+        return
+    if isinstance(obj, Mapping):
+        keys = list(obj.keys())
+        # Unwrap the usual checkpoint wrappers.
+        if len(keys) == 1 and str(keys[0]) in {"state_dict", "model_state_dict", "model", "net"}:
+            yield from _walk_torch(obj[keys[0]], prefix)
+            return
+        for key, value in obj.items():
+            name = f"{prefix}.{key}" if prefix else str(key)
+            if isinstance(value, torch.Tensor):
+                yield name, value
+            elif isinstance(value, Mapping):
+                yield from _walk_torch(value, name)
+        return
+
+
+def _torch_to_numpy(tensor: Any) -> np.ndarray:
+    import torch
+
+    if not isinstance(tensor, torch.Tensor):
+        return np.asarray(tensor)
+    tensor = tensor.detach().cpu()
+    if tensor.dtype == torch.bfloat16:
+        return tensor.float().numpy()
+    return tensor.numpy()
+
+
+def _load_directory(path: Path) -> TensorBundle:
+    files = sorted(path.rglob("*.npy"))
+    if not files:
+        raise WspError(f"{path}: no .npy files found")
+
+    # ``wsp`` writes an index so that tensor names containing slashes and the
+    # original tensor order survive a directory round-trip. Directories from
+    # other tools fall back to dotted relative paths in sorted order.
+    indexed: Dict[str, str] = {}
+    order: List[str] = []
+    index_path = path / "tensor_index.json"
+    if index_path.exists():
+        raw_index = read_json(index_path)
+        if isinstance(raw_index, list):
+            for entry in raw_index:
+                if (
+                    isinstance(entry, Mapping)
+                    and isinstance(entry.get("file"), str)
+                    and isinstance(entry.get("name"), str)
+                ):
+                    indexed[entry["file"]] = entry["name"]
+                    order.append(entry["file"])
+
+    files_by_relative = {str(file.relative_to(path)): file for file in files}
+    ordered_files = [files_by_relative.pop(relative) for relative in order if relative in files_by_relative]
+    ordered_files.extend(files_by_relative[relative] for relative in sorted(files_by_relative))
+
+    tensors: "OrderedDict[str, np.ndarray]" = OrderedDict()
+    for file_path in ordered_files:
+        relative = str(file_path.relative_to(path))
+        if relative in indexed:
+            name = indexed[relative]
+        else:
+            stem = file_path.relative_to(path).with_suffix("")
+            name = ".".join(stem.parts)
+        if name in tensors:
+            raise WspError(f"{path}: duplicate tensor name {name!r} from {relative}")
+        tensors[name] = np.load(file_path, allow_pickle=False)
+
+    metadata: Dict[str, Any] = {}
+    metadata_path = path / "metadata.json"
+    if metadata_path.exists():
+        loaded = read_json(metadata_path)
+        if isinstance(loaded, dict):
+            metadata = loaded
+    return TensorBundle(tensors, metadata=metadata, source=str(path))
+
+
+def _save_directory(bundle: TensorBundle, path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    used = set()
+    index: List[Dict[str, str]] = []
+    for name, arr in bundle.tensors.items():
+        filename = name.replace("/", "__").replace("\\", "__") + ".npy"
+        if filename in used:
+            raise WspError(f"duplicate filename after sanitizing tensor name {name!r}")
+        used.add(filename)
+        np.save(path / filename, arr)
+        index.append({"file": filename, "name": str(name)})
+    write_json(path / "tensor_index.json", index)
+    if bundle.metadata:
+        write_json(path / "metadata.json", bundle.metadata)
+
+
+def _bundle_to_json(bundle: TensorBundle) -> Dict[str, Any]:
+    tensors: Dict[str, Any] = {}
+    for name, arr in bundle.tensors.items():
+        tensors[name] = {
+            "dtype": str(arr.dtype),
+            "shape": list(arr.shape),
+            "data": to_jsonable(arr),
+        }
+    return {"metadata": to_jsonable(bundle.metadata), "tensors": tensors}

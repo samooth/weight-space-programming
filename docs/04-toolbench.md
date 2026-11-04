@@ -48,7 +48,15 @@ Reading and writing weights requires choosing a representation. The ladder runs 
 
 ## 3. Tool specifications
 
-The command names below are illustrative interfaces, not implemented APIs. They define the contract.
+The command names below define the contract. The v0.1 implementation covers a subset;
+the implementation note below and [`tools/README.md`](../tools/README.md) list what
+exists today.
+
+> **Implementation note (v0.1).** `tools/` now ships a dependency-light subset:
+> canonical manifests, activation-free inspection, budgeted rendering, semantic
+> diffs, four edit primitives (`project_out`, `scale`, `rank1`, `prune`), merge,
+> graft, and a static HTML report. `probe`, `microscope`, `bench`, and `audit`
+> remain specifications. See [`tools/README.md`](../tools/README.md).
 
 ### 3.1 `wsp.weights` — canonical model manifest
 

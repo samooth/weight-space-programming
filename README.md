@@ -90,6 +90,12 @@ experiments/
   004-bug-injection-repair/   Can editors repair known failures?
   005-human-pilot/            Can novices learn weight reading?
   006-baseline-shootout/      Is WSP better than matched black-box search?
+tools/
+  README.md                   CLI, formats, edit operators, install notes
+  wsp/                        numpy-first inspection/render/diff/edit package
+  llm/                        function schemas, adapter, and agent prompt
+  examples/                   tiny synthetic weights
+  tests/                      standard-library test suite
 notes/                        Dated lab notebook entries
 ```
 
@@ -97,9 +103,9 @@ notes/                        Dated lab notebook entries
 
 ## Status
 
-**Phase 0: protocol and vocabulary.** The repository is deliberately documentation-first. No code has been written yet. The next milestone is to freeze the task schema, controls, and logging standard, then run the first replication with open models.
+**Phase 0.5: protocol plus a v0 read/write toolbench.** The task schema, controls, and logging standard are documented. `tools/` now contains a dependency-light CLI and LLM adapter for manifests, statistics, budgeted rendering, semantic diffs, and manifest-producing edits, with a standard-library test suite. Behavioral probes, the benchmark runner, the microscope, and the audit tool are not implemented yet.
 
-Current constraints: one 8 GB laptop GPU and limited free disk. Phase 1 is scoped to tiny networks and small open models; scaling requires additional compute.
+The next milestone is to freeze WSP-Bench v0 and run the first information-ladder replication on a tiny open model. Current constraints: one 8 GB laptop GPU and limited free disk. Phase 1 is scoped to tiny networks and small open models; scaling requires additional compute.
 
 ---
 
