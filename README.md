@@ -98,6 +98,7 @@ tools/
   llm/                        function schemas, adapter, and agent prompt
   examples/                   tiny synthetic weights
   tests/                      standard-library test suite
+tutorial/                     Interactive web tutorial (hub, sessions, labs)
 notes/                        Dated lab notebook entries
 ```
 
