@@ -189,6 +189,27 @@
   if (modeBtn){
     modeBtn.addEventListener('click', ()=>applyMode(!document.body.classList.contains('deep-mode')));
   }
+  // --- export session ---
+  window.exportSession = function(){
+    const p = loadProgress();
+    const notesEl = document.getElementById('session-notes');
+    const payload = {
+      exported_at: new Date().toISOString(),
+      score: computeScore(),
+      progress: p,
+      notes: notesEl ? notesEl.value : ''
+    };
+    const blob = new Blob([JSON.stringify(payload,null,2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'wsp-session.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  document.querySelectorAll('[data-export]').forEach(b=>{
+    b.addEventListener('click', window.exportSession);
+  });
+
   window.wspQuiz = function(inputId, expected, feedbackId){
     const inp = document.getElementById(inputId);
     const fb = document.getElementById(feedbackId);
