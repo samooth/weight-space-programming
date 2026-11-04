@@ -101,17 +101,37 @@
     ta.remove();
   }
 
-  // --- hints ---
+  // --- hints with penalties ---
   document.querySelectorAll('.hint-ladder').forEach(ladder=>{
+    const stepCard = ladder.closest('[data-step]');
+    const stepId = stepCard ? stepCard.getAttribute('data-step') : (location.pathname);
     const btns = ladder.querySelectorAll('button[data-hint]');
     btns.forEach(btn=>{
       btn.addEventListener('click', ()=>{
         const lvl = btn.getAttribute('data-hint');
         const hint = ladder.querySelector('.hint[data-level="'+lvl+'"]');
         if (hint) hint.classList.add('show');
+        const p = loadProgress();
+        if (!p.hints) p.hints = {};
+        p.hints[stepId] = (p.hints[stepId]||0) + 1;
+        saveProgress(p);
+        updateScore();
       });
     });
   });
+
+  function computeScore(){
+    const p = loadProgress();
+    const done = Object.keys(p).filter(k=>k!=='hints' && p[k]===true).length;
+    const hints = Object.values(p.hints||{}).reduce((a,b)=>a+b,0);
+    return Math.max(0, done*10 - hints*2);
+  }
+  function updateScore(){
+    document.querySelectorAll('[data-score]').forEach(el=>{
+      el.textContent = computeScore();
+    });
+  }
+  updateScore();
 
   // --- step completion ---
   const STORAGE_KEY = 'wsp-tutorial-progress';
