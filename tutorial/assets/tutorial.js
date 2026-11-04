@@ -3,8 +3,9 @@
   "use strict";
 
   // --- background canvas ---
+  const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const canvas = document.getElementById('bg-canvas');
-  if (canvas){
+  if (canvas && !prefersReduced){
     const ctx = canvas.getContext('2d');
     let w, h, pts;
     function resize(){
@@ -59,7 +60,9 @@
     if (!progress) return;
     const sc = document.documentElement.scrollTop || document.body.scrollTop;
     const height = (document.documentElement.scrollHeight - document.documentElement.clientHeight) || 1;
-    progress.style.width = (sc/height*100)+'%';
+    const pct = Math.round(sc/height*100);
+    progress.style.width = pct+'%';
+    progress.setAttribute('aria-valuenow', pct);
   }
   window.addEventListener('scroll', updateProgress, {passive:true});
   updateProgress();

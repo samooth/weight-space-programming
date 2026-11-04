@@ -13,7 +13,7 @@
 </style>
 </head>
 <body>
-<div class="progress" id="progress"></div>
+<div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
 <canvas id="bg-canvas"></canvas>
 <div class="grid-overlay"></div>
 <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
@@ -33,8 +33,8 @@
     <h2 class="title reveal">Lado a <span class="grad">lado</span></h2>
     <p class="lead reveal delay-1">Compara dos exploradores. Abre ambos en pestañas para sincronizar selección manualmente.</p>
     <div class="dual">
-      <iframe src="tiny_mlp_explore.html" title="Base"></iframe>
-      <iframe src="tiny_mlp_compare.html" title="Comparación"></iframe>
+      <iframe loading="lazy" src="tiny_mlp_explore.html" title="Base"></iframe>
+      <iframe loading="lazy" src="tiny_mlp_compare.html" title="Comparación"></iframe>
     </div>
     <div class="card reveal" style="max-width:640px">
       <h3>Sincronizar vistas</h3>

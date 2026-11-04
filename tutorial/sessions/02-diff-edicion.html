@@ -9,7 +9,7 @@
 </head>
 <body class="deep-mode">
 <a class="skip-link" href="#main">Saltar al contenido</a>
-<div class="progress" id="progress"></div>
+<div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
 <canvas id="bg-canvas"></canvas>
 <div class="grid-overlay"></div>
 <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
@@ -107,7 +107,7 @@
           <h4>base vs fila anulada</h4>
           <a class="btn btn-ghost btn-sm" href="../labs/tiny_mlp_zeroed_row.html" target="_blank" rel="noopener">Abrir en pestaña</a>
         </div>
-        <iframe src="../labs/tiny_mlp_zeroed_row.html#tensor=layer1.weight&view=heatmap&mode=delta" title="Explorador delta"></iframe>
+        <iframe loading="lazy" src="../labs/tiny_mlp_zeroed_row.html#tensor=layer1.weight&view=heatmap&mode=delta" title="Explorador delta"></iframe>
       </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
@@ -149,7 +149,7 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_projected.npz</pre>
           <h4>base vs editado</h4>
           <a class="btn btn-ghost btn-sm" href="../labs/tiny_mlp_compare.html" target="_blank" rel="noopener">Abrir en pestaña</a>
         </div>
-        <iframe src="../labs/tiny_mlp_compare.html" title="Explorador comparación"></iframe>
+        <iframe loading="lazy" src="../labs/tiny_mlp_compare.html" title="Explorador comparación"></iframe>
       </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>

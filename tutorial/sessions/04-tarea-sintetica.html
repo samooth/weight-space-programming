@@ -9,7 +9,7 @@
 </head>
 <body class="deep-mode">
 <a class="skip-link" href="#main">Saltar al contenido</a>
-<div class="progress" id="progress"></div>
+<div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
 <canvas id="bg-canvas"></canvas>
 <div class="grid-overlay"></div>
 <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
@@ -72,7 +72,7 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_task.npz
           <h4>base vs tarea</h4>
           <a class="btn btn-ghost btn-sm" href="../labs/tiny_mlp_compare.html" target="_blank" rel="noopener">Abrir laboratorio</a>
         </div>
-        <iframe src="../labs/tiny_mlp_task.html" title="Explorador tarea"></iframe>
+        <iframe loading="lazy" src="../labs/tiny_mlp_task.html" title="Explorador tarea"></iframe>
       </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
