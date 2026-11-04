@@ -116,6 +116,7 @@
         p.hints[stepId] = (p.hints[stepId]||0) + 1;
         saveProgress(p);
         updateScore();
+        updateMetrics();
       });
     });
   });
@@ -170,11 +171,21 @@
       p[id] = true;
       saveProgress(p);
       updateStepUI();
+      updateMetrics();
       btn.textContent = 'Hecho ✓';
       btn.disabled = true;
     });
   });
   updateStepUI();
+
+  function updateMetrics(){
+    const p = loadProgress();
+    const done = Object.keys(p).filter(k=>k!=='hints'&&k!=='times'&&p[k]===true).length;
+    const hints = Object.values(p.hints||{}).reduce((a,b)=>a+b,0);
+    document.querySelectorAll('[data-done-count]').forEach(el=>el.textContent=done);
+    document.querySelectorAll('[data-hint-count]').forEach(el=>el.textContent=hints);
+  }
+  updateMetrics();
 
   // --- adaptive mode ---
   const modeBtn = document.getElementById('mode-toggle');
