@@ -1,0 +1,179 @@
+// Tutorial WSP — shared interactions (offline)
+(function(){
+  "use strict";
+
+  // --- background canvas ---
+  const canvas = document.getElementById('bg-canvas');
+  if (canvas){
+    const ctx = canvas.getContext('2d');
+    let w, h, pts;
+    function resize(){
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+      const n = Math.min(90, Math.floor(w*h/18000));
+      pts = Array.from({length:n}, () => ({
+        x: Math.random()*w, y: Math.random()*h,
+        vx: (Math.random()-0.5)*0.3, vy: (Math.random()-0.5)*0.3,
+        r: Math.random()*1.6+0.4
+      }));
+    }
+    function tick(){
+      ctx.clearRect(0,0,w,h);
+      for (const p of pts){
+        p.x += p.vx; p.y += p.vy;
+        if (p.x<0||p.x>w) p.vx*=-1;
+        if (p.y<0||p.y>h) p.vy*=-1;
+        ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2);
+        ctx.fillStyle = 'rgba(124,92,255,0.55)'; ctx.fill();
+      }
+      for (let i=0;i<pts.length;i++){
+        for (let j=i+1;j<pts.length;j++){
+          const a=pts[i], b=pts[j];
+          const d=Math.hypot(a.x-b.x,a.y-b.y);
+          if (d<110){
+            ctx.strokeStyle = 'rgba(34,211,238,'+(0.12*(1-d/110))+')';
+            ctx.lineWidth=1;
+            ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+          }
+        }
+      }
+      requestAnimationFrame(tick);
+    }
+    resize(); tick();
+    window.addEventListener('resize', resize);
+  }
+
+  // --- scroll progress ---
+  const progress = document.getElementById('progress');
+  function updateProgress(){
+    if (!progress) return;
+    const sc = document.documentElement.scrollTop || document.body.scrollTop;
+    const height = (document.documentElement.scrollHeight - document.documentElement.clientHeight) || 1;
+    progress.style.width = (sc/height*100)+'%';
+  }
+  window.addEventListener('scroll', updateProgress, {passive:true});
+  updateProgress();
+
+  // --- reveal on scroll ---
+  const io = new IntersectionObserver((entries)=>{
+    entries.forEach(e=>{
+      if (e.isIntersecting){ e.target.classList.add('visible'); io.unobserve(e.target); }
+    });
+  }, {threshold:0.12});
+  document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+
+  // --- counters ---
+  function animateCount(el){
+    const target = parseInt(el.getAttribute('data-count'),10);
+    if (isNaN(target)) return;
+    let cur = 0;
+    const step = Math.max(1, Math.ceil(target/40));
+    const t = setInterval(()=>{
+      cur = Math.min(target, cur+step);
+      el.textContent = cur;
+      if (cur>=target) clearInterval(t);
+    }, 40);
+  }
+  const cio = new IntersectionObserver((entries)=>{
+    entries.forEach(e=>{
+      if (e.isIntersecting){ animateCount(e.target); cio.unobserve(e.target); }
+    });
+  }, {threshold:0.4});
+  document.querySelectorAll('[data-count]').forEach(el=>cio.observe(el));
+
+  // --- copy buttons ---
+  document.querySelectorAll('.copy-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const block = btn.closest('.command-block');
+      const pre = block && block.querySelector('pre');
+      if (!pre) return;
+      const text = pre.textContent;
+      const done = ()=>{ const old=btn.textContent; btn.textContent='Copiado'; setTimeout(()=>btn.textContent=old||'Copiar',1200); };
+      if (navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(done).catch(()=>fallback(text,done));
+      } else fallback(text,done);
+    });
+  });
+  function fallback(text,done){
+    const ta=document.createElement('textarea'); ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); done(); }catch(e){}
+    ta.remove();
+  }
+
+  // --- hints ---
+  document.querySelectorAll('.hint-ladder').forEach(ladder=>{
+    const btns = ladder.querySelectorAll('button[data-hint]');
+    btns.forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        const lvl = btn.getAttribute('data-hint');
+        const hint = ladder.querySelector('.hint[data-level="'+lvl+'"]');
+        if (hint) hint.classList.add('show');
+      });
+    });
+  });
+
+  // --- step completion ---
+  const STORAGE_KEY = 'wsp-tutorial-progress';
+  function loadProgress(){
+    try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}'); }catch(e){ return {}; }
+  }
+  function saveProgress(p){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(p)); }catch(e){} }
+  function updateStepUI(){
+    const p = loadProgress();
+    document.querySelectorAll('[data-step]').forEach(card=>{
+      const id = card.getAttribute('data-step');
+      if (p[id]){
+        card.classList.add('done');
+        const st = card.querySelector('.step-status');
+        if (st) st.textContent = 'completado';
+      }
+    });
+    // hub progress bars
+    document.querySelectorAll('[data-session-progress]').forEach(bar=>{
+      const sid = bar.getAttribute('data-session-progress');
+      const steps = document.querySelectorAll('[data-step^="'+sid+'-"]');
+      if (!steps.length) return;
+      const done = Array.from(steps).filter(s=>loadProgress()[s.getAttribute('data-step')]).length;
+      const pct = Math.round(done/steps.length*100);
+      bar.style.width = pct+'%';
+      const label = document.querySelector('[data-session-label="'+sid+'"]');
+      if (label) label.textContent = pct+'% completado';
+    });
+  }
+  document.querySelectorAll('.step-done-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const card = btn.closest('[data-step]');
+      if (!card) return;
+      const id = card.getAttribute('data-step');
+      const p = loadProgress();
+      p[id] = true;
+      saveProgress(p);
+      updateStepUI();
+      btn.textContent = 'Hecho ✓';
+      btn.disabled = true;
+    });
+  });
+  updateStepUI();
+
+  // --- quiz helpers ---
+  window.wspQuiz = function(inputId, expected, feedbackId){
+    const inp = document.getElementById(inputId);
+    const fb = document.getElementById(feedbackId);
+    if (!inp || !fb) return;
+    const val = inp.value.trim().toLowerCase();
+    const ok = (Array.isArray(expected)? expected : [expected]).map(x=>String(x).toLowerCase()).includes(val);
+    fb.textContent = ok ? 'Correcto.' : 'No es eso. Revisa el diff o el explorador.';
+    fb.className = 'feedback ' + (ok?'ok':'bad');
+    if (ok){
+      // mark nearest step done
+      const step = inp.closest('[data-step]');
+      if (step){
+        const p = loadProgress();
+        p[step.getAttribute('data-step')] = true;
+        saveProgress(p);
+        updateStepUI();
+      }
+    }
+  };
+})();

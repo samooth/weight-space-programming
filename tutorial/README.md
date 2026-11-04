@@ -8,9 +8,11 @@ Serie de sesiones iniciáticas para aprender a leer, comparar y editar pesos de 
 2. [Segunda sesión: leer la diferencia y editar con precisión](02-segunda-sesion.md)
 3. (próximamente)
 
-## Plan
+## Acceso rápido
 
-- [Plan de tutorial web interactivo](PLAN.md)
+- [Hub interactivo](index.html)
+- [Laboratorios](labs/)
+- [Plan web](PLAN.md)
 
 ## Cómo usar este tutorial
 

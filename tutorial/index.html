@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tutorial WSP — Hub</title>
+<meta name="description" content="Tutorial interactivo de Weight-Space Programming: leer, comparar y editar pesos." />
+<link rel="stylesheet" href="assets/tutorial.css" />
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<canvas id="bg-canvas"></canvas>
+<div class="grid-overlay"></div>
+<div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
+
+<nav class="top">
+  <div class="inner">
+    <div class="logo"><div class="mark">W</div>WSP Tutorial</div>
+    <div class="navlinks">
+      <a href="#sesiones">Sesiones</a>
+      <a href="#laboratorios">Laboratorios</a>
+      <a href="#progreso">Progreso</a>
+    </div>
+    <a class="navcta" href="sessions/01-iniciacion.html">Comenzar</a>
+  </div>
+</nav>
+
+<main>
+<section class="hero" id="top">
+  <div class="container">
+    <div class="hero-kicker"><span class="dot"></span> Tutorial interactivo · Phase 1</div>
+    <h1 class="reveal">Aprende a <span class="grad">leer pesos.</span></h1>
+    <p class="sub reveal delay-1">
+      Un recorrido práctico por Weight-Space Programming. Mira números, compara gemelos, edita con intención y verifica. Sin GPU, sin servidor, sin magia.
+    </p>
+    <div class="hero-actions reveal delay-2">
+      <a class="btn btn-primary" href="sessions/01-iniciacion.html">Empezar sesión 1 →</a>
+      <a class="btn btn-ghost" href="labs/tiny_mlp_explore.html" target="_blank" rel="noopener">Abrir laboratorio</a>
+    </div>
+    <div class="hero-stats reveal delay-3">
+      <div class="stat"><div class="num" data-count="4">0</div><div class="lab">Sesiones planificadas</div></div>
+      <div class="stat"><div class="num" data-count="2">0</div><div class="lab">Sesiones interactivas listas</div></div>
+      <div class="stat"><div class="num" data-count="3">0</div><div class="lab">Laboratorios embebidos</div></div>
+      <div class="stat"><div class="num" data-count="0">0</div><div class="lab">GPU requeridas</div></div>
+    </div>
+  </div>
+</section>
+
+<section id="sesiones">
+  <div class="container">
+    <div class="section-label">Recorrido</div>
+    <h2 class="title reveal">Sesiones</h2>
+    <p class="lead reveal delay-1">Cada sesión es lineal: teoría mínima, ejercicio, laboratorio, checkpoint.</p>
+    <div class="hub-grid" style="margin-top:30px">
+      <a class="session-card" href="sessions/01-iniciacion.html">
+        <div class="sc-num">Sesión 1</div>
+        <h3>Iniciación</h3>
+        <p>Instalar, hashear, inspeccionar, renderizar y abrir el primer explorador.</p>
+        <div class="sc-progress" data-session-progress="s1"><span></span></div>
+        <div style="margin-top:6px;font-size:12px;color:var(--muted)" data-session-label="s1">0% completado</div>
+      </a>
+      <a class="session-card" href="sessions/02-diff-edicion.html">
+        <div class="sc-num">Sesión 2</div>
+        <h3>Leer la diferencia y editar</h3>
+        <p>Gemelos contrafactuales, diffs, ediciones con intención y controles.</p>
+        <div class="sc-progress" data-session-progress="s2"><span></span></div>
+        <div style="margin-top:6px;font-size:12px;color:var(--muted)" data-session-label="s2">0% completado</div>
+      </a>
+      <div class="session-card locked">
+        <div class="sc-num">Sesión 3</div>
+        <h3>Controles y baselines</h3>
+        <p>Próximamente.</p>
+      </div>
+      <div class="session-card locked">
+        <div class="sc-num">Sesión 4</div>
+        <h3>Tarea sintética</h3>
+        <p>Próximamente.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="laboratorios">
+  <div class="container">
+    <div class="section-label">Laboratorios</div>
+    <h2 class="title reveal">Exploradores embebidos</h2>
+    <p class="lead reveal delay-1">HTML autocontenido generado por <code>wsp explore</code>. Sin servidor ni red.</p>
+    <div class="grid cols-3" style="margin-top:30px">
+      <div class="card reveal">
+        <div class="icon">🗺️</div>
+        <h3>tiny_mlp</h3>
+        <p>Base. 4 tensores, 26 parámetros.</p>
+        <a class="btn btn-ghost btn-sm" href="labs/tiny_mlp_explore.html" target="_blank" rel="noopener">Abrir</a>
+      </div>
+      <div class="card reveal delay-1">
+        <div class="icon">⚖️</div>
+        <h3>base vs editado</h3>
+        <p>Comparación con twin editado.</p>
+        <a class="btn btn-ghost btn-sm" href="labs/tiny_mlp_compare.html" target="_blank" rel="noopener">Abrir</a>
+      </div>
+      <div class="card reveal delay-2">
+        <div class="icon">✂️</div>
+        <h3>fila anulada</h3>
+        <p>Delta de una fila puesta a cero.</p>
+        <a class="btn btn-ghost btn-sm" href="labs/tiny_mlp_zeroed_row.html" target="_blank" rel="noopener">Abrir</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="progreso">
+  <div class="container">
+    <div class="section-label">Tu progreso</div>
+    <h2 class="title reveal">Estado</h2>
+    <div class="card reveal" style="max-width:520px">
+      <p style="color:var(--muted)">El progreso se guarda en este navegador. Puedes reiniciarlo.</p>
+      <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn btn-ghost btn-sm" onclick="localStorage.removeItem('wsp-tutorial-progress');location.reload()">Reiniciar progreso</button>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="container">
+    <span>WSP Tutorial · Phase 1 · offline</span>
+    <span><a href="../README.md">Repositorio</a></span>
+  </div>
+</footer>
+
+<script src="assets/tutorial.js"></script>
+</body>
+</html>
