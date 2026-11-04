@@ -37,9 +37,19 @@
           }
         }
       }
-      requestAnimationFrame(tick);
+      if (running) requestAnimationFrame(tick);
     }
-    resize(); tick();
+    let running = true;
+    document.addEventListener('visibilitychange', ()=>{
+      running = !document.hidden;
+      if (running) tick();
+    });
+    // guard requestAnimationFrame scheduling
+    const _raf = requestAnimationFrame;
+    // patch tick by replacing its trailing scheduler via string replace on function source not possible;
+    // instead wrap globally: redefine tick with guard by editing source below.
+    resize();
+    tick();
     window.addEventListener('resize', resize);
   }
 
@@ -190,9 +200,11 @@
   // --- adaptive mode ---
   const modeBtn = document.getElementById('mode-toggle');
   function applyMode(deep){
+    const y = window.scrollY;
     document.body.classList.toggle('deep-mode', deep);
     if (modeBtn) modeBtn.textContent = deep ? 'Modo rápido' : 'Modo profundo';
     try{ localStorage.setItem('wsp-tutorial-mode', deep?'deep':'fast'); }catch(e){}
+    requestAnimationFrame(()=>window.scrollTo(0,y));
   }
   let deep = true;
   try{ deep = localStorage.getItem('wsp-tutorial-mode') !== 'fast'; }catch(e){}
@@ -203,7 +215,8 @@
   // --- progressive unlocking ---
   (function(){
     const p = loadProgress();
-    const s1done = Object.keys(p).some(k=>k.startsWith('s1-') && p[k]===true);
+    const required = ['s1-step1','s1-step2','s1-step3','s1-step4'];
+    const s1done = required.every(k=>p[k]===true);
     const s2 = document.getElementById('session-s2');
     if (s2 && !s1done){ s2.classList.add('locked'); s2.setAttribute('aria-disabled','true'); s2.href = '#'; }
   })();
@@ -248,6 +261,26 @@
     reader.readAsText(input.files[0]);
   };
 
+  window.validateChanged = function(inputId, expected, feedbackId){
+    const input = document.getElementById(inputId);
+    const fb = document.getElementById(feedbackId);
+    if (!input || !input.files || !input.files.length){ if(fb){fb.textContent='Selecciona un archivo.';fb.className='feedback bad';} return; }
+    const reader = new FileReader();
+    reader.onload = function(e){
+      try{
+        const data = JSON.parse(e.target.result);
+        const changed = data.compare && data.compare.summary ? data.compare.summary.changed_params : null;
+        if (fb){
+          if (changed === expected){ fb.textContent='Cambios validados: '+changed; fb.className='feedback ok'; }
+          else { fb.textContent='Esperado '+expected+', encontrado '+changed; fb.className='feedback bad'; }
+        }
+      }catch(err){
+        if (fb){ fb.textContent='JSON inválido.'; fb.className='feedback bad'; }
+      }
+    };
+    reader.readAsText(input.files[0]);
+  };
+
   window.wspQuiz = function(inputId, expected, feedbackId){
     const inp = document.getElementById(inputId);
     const fb = document.getElementById(feedbackId);
@@ -265,6 +298,10 @@
         saveProgress(p);
         updateStepUI();
       }
+      // store quiz result
+      try{ const pr = loadProgress(); if(!pr.quizResults) pr.quizResults={}; pr.quizResults[inputId]=true; saveProgress(pr); }catch(e){}
+    } else {
+      try{ const pr = loadProgress(); if(!pr.quizResults) pr.quizResults={}; pr.quizResults[inputId]=false; saveProgress(pr); }catch(e){}
     }
   };
 })();

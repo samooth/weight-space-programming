@@ -153,6 +153,14 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_projected.npz</pre>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
 
+    <div class="card reveal" style="max-width:520px;margin:18px 0">
+      <h3 style="margin-bottom:8px">Validación de cambios</h3>
+      <p style="color:var(--muted);font-size:14px;margin-bottom:10px">Sube un <code>*.view.json</code> del laboratorio comparado para verificar changed_params.</p>
+      <input type="file" id="valchanged" accept="application/json" />
+      <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateChanged('valchanged',1,'valchangedfb')">Validar</button>
+      <div id="valchangedfb" class="feedback" aria-live="polite"></div>
+    </div>
+
     <div class="checkpoint" id="checkpoint">
       <h3>Checkpoint de la sesión 2</h3>
       <p style="color:var(--muted)">Preguntas de cierre:</p>
@@ -195,6 +203,9 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_projected.npz</pre>
 <script src="../assets/tutorial.js"></script>
 
 <script>
+document.addEventListener('DOMContentLoaded', function(){
+  try{ const pr=JSON.parse(localStorage.getItem('wsp-tutorial-progress')||'{}'); if(pr['s2-pred']){ var l=document.getElementById('lab'); if(l) l.style.display='block'; } }catch(e){}
+});
 function checkPrediction(){
   const v=document.getElementById('pred1').value.trim().toLowerCase();
   const fb=document.getElementById('pred1fb');
@@ -202,6 +213,7 @@ function checkPrediction(){
     fb.textContent='Correcto. Ahora inspecciona el delta.';
     fb.className='feedback ok';
     document.getElementById('lab').style.display='block';
+    try{ const pr=JSON.parse(localStorage.getItem('wsp-tutorial-progress')||'{}'); pr['s2-pred']=true; localStorage.setItem('wsp-tutorial-progress',JSON.stringify(pr)); }catch(e){}
   } else {
     fb.textContent='No. Revisa el diff y vuelve a intentar.';
     fb.className='feedback bad';
