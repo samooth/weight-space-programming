@@ -5,7 +5,8 @@ Serie de sesiones iniciáticas para aprender a leer, comparar y editar pesos de 
 ## Sesiones
 
 1. [Primera sesión: iniciación](01-primera-sesion.md)
-2. (próximamente)
+2. [Segunda sesión: leer la diferencia y editar con precisión](02-segunda-sesion.md)
+3. (próximamente)
 
 ## Cómo usar este tutorial
 
