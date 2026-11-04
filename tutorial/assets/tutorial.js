@@ -215,10 +215,20 @@
   // --- progressive unlocking ---
   (function(){
     const p = loadProgress();
-    const required = ['s1-step1','s1-step2','s1-step3','s1-step4'];
-    const s1done = required.every(k=>p[k]===true);
+    const s1required = ['s1-step1','s1-step2','s1-step3','s1-step4'];
+    const s1done = s1required.every(k=>p[k]===true);
     const s2 = document.getElementById('session-s2');
     if (s2 && !s1done){ s2.classList.add('locked'); s2.setAttribute('aria-disabled','true'); s2.href = '#'; }
+
+    const s2required = ['s2-step1','s2-step2','s2-step3','s2-step4','s2-step5'];
+    const s2done = s2required.every(k=>p[k]===true);
+    const s3 = document.getElementById('session-s3');
+    if (s3 && !s2done){ s3.classList.add('locked'); s3.setAttribute('aria-disabled','true'); s3.href = '#'; }
+
+    const s3required = ['s3-step1','s3-step2','s3-step3'];
+    const s3done = s3required.every(k=>p[k]===true);
+    const s4 = document.getElementById('session-s4');
+    if (s4 && !s3done){ s4.classList.add('locked'); s4.setAttribute('aria-disabled','true'); s4.href = '#'; }
   })();
   window.exportSession = function(){
     const p = loadProgress();

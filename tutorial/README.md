@@ -4,9 +4,10 @@ Serie de sesiones iniciáticas para aprender a leer, comparar y editar pesos de 
 
 ## Sesiones
 
-1. [Primera sesión: iniciación](01-primera-sesion.md)
-2. [Segunda sesión: leer la diferencia y editar con precisión](02-segunda-sesion.md)
-3. (próximamente)
+1. [Primera sesión: iniciación](01-primera-sesion.md) · [web](sessions/01-iniciacion.html)
+2. [Segunda sesión: leer la diferencia y editar con precisión](02-segunda-sesion.md) · [web](sessions/02-diff-edicion.html)
+3. [Tercera sesión: controles y baselines](sessions/03-controles.html)
+4. [Cuarta sesión: tarea sintética](sessions/04-tarea-sintetica.html)
 
 ## Acceso rápido
 

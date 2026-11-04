@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sesión 4 — Tarea sintética | WSP Tutorial</title>
+<link rel="stylesheet" href="../assets/tutorial.css" />
+</head>
+<body class="deep-mode">
+<a class="skip-link" href="#main">Saltar al contenido</a>
+<div class="progress" id="progress"></div>
+<canvas id="bg-canvas"></canvas>
+<div class="grid-overlay"></div>
+<div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
+
+<nav class="top">
+  <div class="inner">
+    <div class="logo"><div class="mark">W</div>WSP Tutorial</div>
+    <div class="navlinks">
+      <a href="../index.html">Hub</a>
+      <a href="#lab">Laboratorio</a>
+      <a href="#checkpoint">Checkpoint</a>
+    </div>
+    <button class="mode-toggle" id="mode-toggle" type="button">Modo rápido</button>
+    <a class="navcta" href="../index.html">Volver</a>
+  </div>
+</nav>
+
+<main id="main">
+<section class="hero" style="min-height:auto;padding-top:110px;padding-bottom:40px">
+  <div class="container">
+    <div class="hero-kicker"><span class="dot"></span> Sesión 4 · Tarea sintética</div>
+    <h1 class="reveal" style="font-size:clamp(34px,6vw,72px)">Diseña tu <span class="grad">propia tarea.</span></h1>
+    <p class="sub reveal delay-1">De consumidor a diseñador: crea un gemelo, léelo y edítalo.</p>
+  </div>
+</section>
+
+<section>
+  <div class="container">
+    <div class="step-card" data-step="s4-step1">
+      <div class="step-head">
+        <div class="step-num">1</div>
+        <h3>Diseña un gemelo</h3>
+        <div class="step-status">pendiente</div>
+      </div>
+      <p>Crea un edit pequeño y conocido sobre <code>tiny_mlp</code>.</p>
+      <div class="command-block">
+        <button class="copy-btn">Copiar</button>
+        <pre>python -m wsp edit examples/tiny_mlp.json --op rank1 --tensor layer2.weight --u <(printf '1 0') --v <(printf '1 0 0 0') --strength 0.2 --out /tmp/tiny_mlp_task.npz
+python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_task.npz
+</pre>
+      </div>
+      <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
+    </div>
+
+    <div class="step-card" data-step="s4-step2">
+      <div class="step-head">
+        <div class="step-num">2</div>
+        <h3>Laboratorio: base vs tarea</h3>
+        <div class="step-status">pendiente</div>
+      </div>
+      <p>Genera el explorador y localiza el cambio.</p>
+      <div class="command-block">
+        <button class="copy-btn">Copiar</button>
+        <pre>python -m wsp explore examples/tiny_mlp.json --compare /tmp/tiny_mlp_task.npz --out /tmp/tiny_mlp_task.html
+# abre /tmp/tiny_mlp_task.html</pre>
+      </div>
+      <div class="lab-frame">
+        <div class="lab-bar">
+          <h4>base vs tarea</h4>
+          <a class="btn btn-ghost btn-sm" href="../labs/tiny_mlp_compare.html" target="_blank" rel="noopener">Abrir laboratorio</a>
+        </div>
+        <iframe src="../labs/tiny_mlp_compare.html" title="Explorador comparación"></iframe>
+      </div>
+      <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
+    </div>
+
+    <div class="quiz" data-step="s4-quiz">
+      <h3 style="margin-bottom:8px">Mini-check</h3>
+      <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Qué tensor editaste?</p>
+      <input id="q4" placeholder="tensor" />
+      <button onclick="wspQuiz('q4','layer2.weight','q4fb')">Comprobar</button>
+      <div id="q4fb" class="feedback" aria-live="polite"></div>
+    </div>
+
+    <div class="checkpoint" id="checkpoint">
+      <h3>Checkpoint de la sesión 4</h3>
+      <p style="color:var(--muted)">Has completado el recorrido. Ahora diseña tu propia tarea y documéntala.</p>
+      <div class="result">Estado: <span style="color:var(--accent4)">graduado</span></div>
+    </div>
+
+    <div class="session-nav">
+      <a href="03-controles.html">← Sesión 3</a>
+      <a href="../index.html">Hub</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="container">
+    <span>Sesión 4 · WSP Tutorial</span>
+    <span><a href="../README.md">Docs</a></span>
+  </div>
+</footer>
+
+<script src="../assets/tutorial.js"></script>
+</body>
+</html>
