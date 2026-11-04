@@ -159,7 +159,8 @@ h2.title .grad{background:linear-gradient(135deg,var(--accent),var(--accent2),va
 footer{padding:40px 0;border-top:1px solid var(--border);color:var(--muted);font-size:13px}
 footer .container{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
 
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
-  .reveal{opacity:1;transform:none}
-}
+/* accessibility */
+.skip-link{position:absolute;left:-9999px;top:0;padding:8px 12px;background:var(--accent);color:#fff;z-index:100;border-radius:0 0 8px 0}
+.skip-link:focus{left:0}
+*:focus-visible{outline:2px solid var(--accent2);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none}}

@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="../assets/tutorial.css" />
 </head>
 <body>
+<a class="skip-link" href="#main">Saltar al contenido</a>
 <div class="progress" id="progress"></div>
 <canvas id="bg-canvas"></canvas>
 <div class="grid-overlay"></div>
@@ -24,7 +25,7 @@
   </div>
 </nav>
 
-<main>
+<main id="main">
 <section class="hero" style="min-height:auto;padding-top:110px;padding-bottom:40px">
   <div class="container">
     <div class="hero-kicker"><span class="dot"></span> Sesión 2 · Diff y edición</div>
@@ -78,7 +79,7 @@
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Cuántos parámetros cambiaron en el gemelo?</p>
       <input id="q2" placeholder="número" />
       <button onclick="wspQuiz('q2',3,'q2fb')">Comprobar</button>
-      <div id="q2fb" class="feedback"></div>
+      <div id="q2fb" class="feedback" aria-live="polite"></div>
     </div>
 
     <div class="step-card" data-step="s2-step3" id="lab">
