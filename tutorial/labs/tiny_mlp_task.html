@@ -1,0 +1,1263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none';">
+<title>Laboratorio: tarea sintética</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #18232c;
+    --muted: #64717c;
+    --faint: #8b969f;
+    --line: #dce3e8;
+    --line-strong: #c6d0d8;
+    --paper: #f4f7f8;
+    --panel: #ffffff;
+    --accent: #0f766e;
+    --accent-soft: #d9f0ec;
+    --warm: #a35410;
+    --blue: #2c5aa0;
+    --red: #c0392b;
+    --shadow: 0 10px 30px rgba(24, 35, 44, 0.07);
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: var(--sans);
+    color: var(--ink);
+    background:
+      radial-gradient(1200px 500px at 8% -8%, #e3f3ef 0%, rgba(227, 243, 239, 0) 55%),
+      radial-gradient(900px 400px at 100% 0%, #f6ead9 0%, rgba(246, 234, 217, 0) 50%),
+      var(--paper);
+    line-height: 1.45;
+  }
+  button, input, select { font: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    align-items: center;
+    padding: 0.8rem 1.25rem;
+    border-bottom: 1px solid rgba(198, 208, 216, 0.75);
+    background: rgba(250, 252, 252, 0.9);
+    backdrop-filter: blur(12px);
+  }
+  .brand { display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 2.35rem;
+    height: 2.35rem;
+    border-radius: 9px;
+    color: #fff;
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    background: linear-gradient(135deg, #0f766e, #145c78 55%, #264f6b);
+    box-shadow: 0 5px 15px rgba(15, 118, 110, 0.22);
+    flex: 0 0 auto;
+  }
+  .brand h1 { margin: 0; font-size: 1.02rem; letter-spacing: -0.01em; }
+  .brand p { margin: 0.08rem 0 0; color: var(--muted); font-size: 0.78rem; }
+  .top-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
+  .chip {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    padding: 0.28rem 0.55rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.7);
+    color: var(--muted);
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+  .chip strong { color: var(--ink); font-size: 0.76rem; }
+  .app {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 0.9rem;
+    width: min(1600px, 100%);
+    margin: 0 auto;
+    padding: 0.9rem;
+    align-items: start;
+  }
+  .sidebar, .workspace { min-width: 0; display: flex; flex-direction: column; gap: 0.9rem; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .panel-pad { padding: 0.85rem; }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.75rem 0.85rem 0.35rem;
+  }
+  .panel h2, .panel h3 { margin: 0; }
+  .panel h2 { font-size: 0.84rem; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+  .panel h3 { font-size: 0.8rem; margin-top: 0.85rem; color: var(--muted); }
+  .field { display: flex; flex-direction: column; gap: 0.3rem; padding: 0 0.85rem 0.7rem; }
+  .field label { font-size: 0.72rem; color: var(--muted); }
+  .field input, .field select {
+    width: 100%;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: #fbfcfc;
+    color: var(--ink);
+    padding: 0.42rem 0.55rem;
+    font-size: 0.82rem;
+  }
+  .tree {
+    max-height: min(52vh, 540px);
+    overflow: auto;
+    padding: 0 0.45rem 0.55rem;
+    scrollbar-width: thin;
+  }
+  .tree-group { margin: 0.1rem 0 0.1rem 0.45rem; }
+  .tree-group > summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 0.78rem;
+    padding: 0.2rem 0.25rem;
+    border-radius: 5px;
+    user-select: none;
+  }
+  .tree-group > summary:hover { background: #f0f4f5; }
+  .tree-leaf {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.45rem;
+    width: 100%;
+    margin: 0.05rem 0 0.05rem 0.55rem;
+    padding: 0.33rem 0.45rem;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+    font-size: 0.79rem;
+  }
+  .tree-leaf:hover { background: #f1f5f6; }
+  .tree-leaf.active { background: var(--accent-soft); border-color: #9bd4cb; color: #0b4f49; font-weight: 650; }
+  .leaf-meta { color: var(--faint); font-size: 0.68rem; font-family: var(--mono); white-space: nowrap; }
+  .selection { padding: 0.75rem 0.85rem 0.9rem; }
+  .selection-name { font-family: var(--mono); font-size: 0.82rem; overflow-wrap: anywhere; }
+  .selection-meta { color: var(--muted); font-size: 0.74rem; margin-top: 0.2rem; }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.55rem;
+  }
+  .group { display: flex; align-items: center; gap: 0.25rem; padding: 0.18rem; border: 1px solid var(--line); border-radius: 9px; background: #fbfcfc; }
+  .group button, .toolbar > button, .panel-head button {
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    padding: 0.36rem 0.58rem;
+    font-size: 0.76rem;
+  }
+  .group button:hover, .toolbar > button:hover, .panel-head button:hover { background: #edf2f3; color: var(--ink); }
+  .group button.active { background: var(--ink); color: #fff; }
+  .toolbar > button {
+    border: 1px solid var(--line-strong);
+    background: #fff;
+    color: var(--ink);
+  }
+  .toolbar > button:hover { border-color: #9bb3bd; }
+  .toolbar .spacer { flex: 1 1 auto; }
+  .zoom-label { min-width: 2.4rem; text-align: center; color: var(--muted); font-family: var(--mono); font-size: 0.72rem; }
+  .canvas-wrap {
+    position: relative;
+    min-height: 420px;
+    overflow: auto;
+    padding: 1rem;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background:
+      linear-gradient(45deg, #f8fafb 25%, transparent 25%, transparent 75%, #f8fafb 75%),
+      linear-gradient(45deg, #f8fafb 25%, #ffffff 25%, #ffffff 75%, #f8fafb 75%);
+    background-size: 18px 18px;
+    background-position: 0 0, 9px 9px;
+  }
+  #weight-canvas { display: block; margin: 0 auto; image-rendering: pixelated; border-radius: 3px; box-shadow: 0 2px 10px rgba(24, 35, 44, 0.12); }
+  #svg-host { min-height: 320px; display: grid; place-items: center; }
+  #svg-host svg { width: 100%; max-width: 980px; height: auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  .empty {
+    display: grid;
+    place-items: center;
+    min-height: 300px;
+    padding: 1rem;
+    color: var(--muted);
+    font-size: 0.86rem;
+    text-align: center;
+  }
+  .lens {
+    position: fixed;
+    z-index: 50;
+    pointer-events: none;
+    max-width: min(420px, calc(100vw - 24px));
+    padding: 0.38rem 0.5rem;
+    border: 1px solid rgba(24, 35, 44, 0.18);
+    border-radius: 7px;
+    background: rgba(24, 35, 44, 0.92);
+    color: #fff;
+    font-family: var(--mono);
+    font-size: 0.71rem;
+    line-height: 1.35;
+    box-shadow: 0 7px 20px rgba(24, 35, 44, 0.25);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.55rem 0.8rem;
+    color: var(--muted);
+    font-size: 0.72rem;
+  }
+  .legend-bar { width: 150px; height: 9px; border-radius: 999px; border: 1px solid var(--line); background: linear-gradient(90deg, #2c5aa0, #fff 50%, #c0392b); }
+  .swatch { width: 0.65rem; height: 0.65rem; border-radius: 2px; display: inline-block; }
+  .badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.4rem; border-radius: 999px; background: #fdf5e7; border: 1px solid #edc88d; color: #7a4b08; font-size: 0.68rem; }
+  .lower { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 0.9rem; align-items: start; }
+  .inspector { padding: 0.85rem; }
+  .tensor-title { font-family: var(--mono); font-size: 0.84rem; overflow-wrap: anywhere; }
+  .muted { color: var(--muted); font-size: 0.74rem; }
+  .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; margin-top: 0.7rem; }
+  .stat { padding: 0.45rem 0.5rem; border: 1px solid var(--line); border-radius: 7px; background: #fbfcfc; min-width: 0; }
+  .stat-label { display: block; color: var(--faint); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.035em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat-value { display: block; margin-top: 0.12rem; font-family: var(--mono); font-size: 0.76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank-list { margin: 0.15rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.16rem; }
+  .rank-list li { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.22rem 0.35rem; border-radius: 5px; background: #f7f9fa; font-size: 0.72rem; }
+  .rank-list .mono { color: var(--muted); font-family: var(--mono); }
+  .compare-card { margin-top: 0.75rem; padding: 0.6rem; border: 1px solid #edc88d; border-radius: 8px; background: #fffaf0; }
+  .compare-card h3 { margin: 0 0 0.35rem; color: #7a4b08; }
+  .compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 0.6rem; font-size: 0.72rem; }
+  .compare-grid span:nth-child(odd) { color: #8a6a38; }
+  .compare-grid span:nth-child(even) { font-family: var(--mono); }
+  .note { margin: 0.6rem 0 0; padding: 0.45rem 0.55rem; border-left: 3px solid #d6a23d; border-radius: 0 6px 6px 0; background: #fff8e8; color: #6f4d10; font-size: 0.72rem; }
+  .llm-panel { min-height: 300px; }
+  .llm-tools { display: flex; align-items: center; gap: 0.35rem; }
+  .llm-tools select { border: 1px solid var(--line-strong); border-radius: 7px; background: #fff; padding: 0.25rem 0.4rem; font-size: 0.72rem; color: var(--ink); }
+  .llm-tools button { border: 1px solid var(--line-strong); background: #fff; border-radius: 7px; padding: 0.26rem 0.48rem; font-size: 0.7rem; color: var(--muted); }
+  .llm-meta { padding: 0 0.85rem 0.35rem; color: var(--faint); font-size: 0.68rem; font-family: var(--mono); }
+  pre.llm-text {
+    margin: 0;
+    padding: 0 0.85rem 0.85rem;
+    max-height: 360px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    line-height: 1.5;
+    color: #30404c;
+  }
+  footer { width: min(1600px, 100%); margin: 0 auto; padding: 0.2rem 1rem 1.4rem; color: var(--faint); font-size: 0.7rem; }
+  .footer-inner { border-top: 1px solid var(--line); padding-top: 0.6rem; display: flex; flex-wrap: wrap; gap: 0.7rem; justify-content: space-between; }
+  .footer-inner code { font-family: var(--mono); color: var(--muted); }
+  @media (max-width: 1000px) {
+    .app { grid-template-columns: 250px minmax(0, 1fr); }
+    .lower { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    .topbar { align-items: flex-start; flex-direction: column; }
+    .top-meta { justify-content: flex-start; }
+    .app { grid-template-columns: 1fr; }
+    .tree { max-height: 28vh; }
+    .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .canvas-wrap { min-height: 320px; padding: 0.6rem; }
+    .toolbar .spacer { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="mark" aria-hidden="true">WSP</span>
+    <div>
+      <h1 id="title">WSP Explorer</h1>
+      <p id="subtitle">Weight-space inspection, rendered locally.</p>
+    </div>
+  </div>
+  <div class="top-meta" id="meta"></div>
+</header>
+
+<main class="app">
+  <aside class="sidebar">
+    <section class="panel">
+      <div class="panel-head"><h2>Tensors</h2><span class="muted" id="tensor-count"></span></div>
+      <div class="field">
+        <label for="search">Filter by name</label>
+        <input id="search" type="search" placeholder="layer, head, weight…" autocomplete="off">
+      </div>
+      <div class="tree" id="tensor-tree" aria-label="Tensor tree"></div>
+    </section>
+    <section class="panel selection">
+      <h2>Selection</h2>
+      <div class="selection-name" id="selection-name">—</div>
+      <div class="selection-meta" id="selection-meta">Choose a tensor from the tree.</div>
+    </section>
+  </aside>
+
+  <section class="workspace" aria-label="Weight visualizer">
+    <div class="panel">
+      <div class="toolbar">
+        <div class="group" id="view-tabs" role="tablist" aria-label="View">
+          <button type="button" data-view="heatmap" class="active" role="tab" aria-selected="true">Heatmap</button>
+          <button type="button" data-view="spectrum" role="tab" aria-selected="false">Spectrum</button>
+          <button type="button" data-view="histogram" role="tab" aria-selected="false">Histogram</button>
+        </div>
+        <div class="group" id="diff-toggle" role="group" aria-label="Comparison view" hidden>
+          <button type="button" data-mode="base" class="active">Base</button>
+          <button type="button" data-mode="edited">Edited</button>
+          <button type="button" data-mode="delta">Delta</button>
+        </div>
+        <div class="group" aria-label="Zoom">
+          <button type="button" data-zoom="out" title="Zoom out">−</button>
+          <span class="zoom-label" id="zoom-label">1×</span>
+          <button type="button" data-zoom="in" title="Zoom in">+</button>
+          <button type="button" data-zoom="reset" title="Reset zoom">Fit</button>
+        </div>
+        <span class="spacer"></span>
+        <button type="button" id="download-json">View JSON</button>
+        <button type="button" id="download-manifest">Manifest</button>
+      </div>
+      <div class="canvas-wrap" id="canvas-wrap">
+        <canvas id="weight-canvas" aria-label="Tensor heatmap"></canvas>
+        <div id="svg-host" hidden></div>
+        <div class="empty" id="empty">Select a tensor to inspect.</div>
+        <div class="lens" id="lens" hidden></div>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+
+    <div class="lower">
+      <section class="panel inspector" id="stats-panel" aria-label="Tensor statistics"></section>
+      <section class="panel llm-panel" aria-label="LLM context preview">
+        <div class="panel-head">
+          <h2>What the LLM sees</h2>
+          <div class="llm-tools">
+            <select id="llm-mode" aria-label="LLM render mode">
+              <option value="tensor">Selected tensor</option>
+              <option value="summary">Global summary</option>
+              <option value="cards">Global cards</option>
+            </select>
+            <button type="button" id="copy-llm">Copy</button>
+          </div>
+        </div>
+        <div class="llm-meta" id="llm-meta"></div>
+        <pre class="llm-text" id="llm-text">No render available.</pre>
+      </section>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <span>Generated locally by <code>wsp explore</code>. No network requests, no telemetry.</span>
+    <span id="footer-meta"></span>
+  </div>
+</footer>
+
+<script id="wsp-data" type="application/json">{"meta":{"title":"Laboratorio: tarea sintética","source":"examples/tiny_mlp.json","fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","generated_utc":"2026-11-04T20:29:21+00:00","tool_version":"0.2.0","tensor_count":4,"total_parameters":26,"total_bytes":104,"max_elements":200000,"histogram_bins":64,"stats_summary":{"tensor_count":4,"total_parameters":26,"total_bytes":104,"total_nonzero":25,"global_sparsity":0.038461538461538436,"dtype_counts":{"float32":4},"largest_tensor":{"name":"layer1.weight","numel":12},"largest_norm":{"name":"layer1.weight","l2_norm":1.76351921274169}}},"tensor_order":["layer1.weight","layer1.bias","layer2.weight","layer2.bias"],"tensors":{"layer1.weight":{"name":"layer1.weight","shape":[4,3],"dtype":"float32","stats":{"name":"layer1.weight","shape":[4,3],"dtype":"float32","numel":12,"nbytes":48,"nonzero":12,"mean":0.19166666269302368,"std":0.47162544272039425,"min":-0.6000000238418579,"max":0.8999999761581421,"abs_mean":0.4416666701436043,"l2_norm":1.76351921274169,"rms":0.5090841460987459,"sparsity":0.0,"finite_fraction":1.0,"effective_rank":2.94761744284219,"participation_ratio":2.6059813959913294,"spectral_entropy":0.983966053070412,"condition_number":1.53521212402107,"top_singular_values":[1.264870880060522,0.9117456578001021,0.8239062604244793],"top_rows":[{"index":1,"norm":0.9695359536547918},{"index":0,"norm":0.9000000134110451},{"index":2,"norm":0.8602325239327032},{"index":3,"norm":0.78740080575794}],"top_cols":[{"index":0,"norm":1.0954451394954388},{"index":1,"norm":1.0344080284411992},{"index":2,"norm":0.9165151339510332}],"notes":[]},"matrix":{"rows":4,"cols":3,"values":[0.800000011920929,-0.4000000059604645,0.10000000149011612,-0.20000000298023224,0.8999999761581421,-0.30000001192092896,0.4000000059604645,0.30000001192092896,0.699999988079071,-0.6000000238418579,0.10000000149011612,0.5],"row_norms":[0.9000000357627869,0.9695359468460083,0.8602325320243835,0.7874007821083069],"col_norms":[1.095445156097412,1.0344079732894897,0.9165151119232178],"clip":0.8889999800920487,"source_ndim":2,"source_shape":[4,3],"note":null},"histogram":{"edges":[-0.6000000238418579,-0.4750000238418579,-0.3500000238418579,-0.2250000238418579,-0.10000002384185791,0.02499997615814209,0.1499999761581421,0.2749999761581421,0.3999999761581421,0.5249999761581421,0.6499999761581421,0.7749999761581421,0.8999999761581421],"counts":[1,1,1,1,0,2,0,1,2,0,1,2],"finite":12,"total":12,"bins":12},"spectrum":[1.264870880060522,0.9117456578001021,0.8239062604244793],"llm_card":"layer1.weight: shape (4, 3), 12 parameters, dtype float32. Scale: L2 norm 1.76352, RMS 0.509084, mean 0.191667, std 0.471625, range [-0.6, 0.9]. Sparsity: 0 zeros. Spectrum: effective rank 2.94762 of 3, spectral entropy 0.983966, condition number 1.53521. Largest rows: 1 (norm 0.9695), 0 (norm 0.9), 2 (norm 0.8602), 3 (norm 0.7874). Largest columns: 0 (norm 1.095), 1 (norm 1.034), 2 (norm 0.9165).","llm":{"mode":"full","text":"# WSP weight rendering\n# source: examples/tiny_mlp.json\n# tensors: 1; parameters: 12; bytes: 48\n# mode: full; budget: 1600 tokens (estimated)\n# Values are row-major. Token counts are estimates, not tokenizer counts.\n\n## layer1.weight shape=(4, 3) dtype=float32\n[[ 0.8, -0.4,  0.1],\n [-0.2,  0.9, -0.3],\n [ 0.4,  0.3,  0.7],\n [-0.6,  0.1,  0.5]]","estimated_tokens":86,"truncated":false,"included_tensors":1,"total_tensors":1,"notes":[]}},"layer1.bias":{"name":"layer1.bias","shape":[4],"dtype":"float32","stats":{"name":"layer1.bias","shape":[4],"dtype":"float32","numel":4,"nbytes":16,"nonzero":3,"mean":-0.012500000186264515,"std":0.11388042143625422,"min":-0.20000000298023224,"max":0.10000000149011612,"abs_mean":0.0875000013038516,"l2_norm":0.22912878816207696,"rms":0.11456439408103848,"sparsity":0.25,"finite_fraction":1.0,"effective_rank":null,"participation_ratio":null,"spectral_entropy":null,"condition_number":null,"top_singular_values":[],"top_rows":[],"top_cols":[],"notes":[]},"matrix":{"rows":1,"cols":4,"values":[0.10000000149011612,-0.20000000298023224,0.05000000074505806,0.0],"row_norms":[0.22912879288196564],"col_norms":[0.10000000149011612,0.20000000298023224,0.05000000074505806,0.0],"clip":0.19700000293552872,"source_ndim":1,"source_shape":[4],"note":"flattened preview from shape (4,); displayed as 1×4"},"histogram":{"edges":[-0.20000000298023224,-0.12500000186264515,-0.05000000074505806,0.02500000037252903,0.10000000149011612],"counts":[1,0,1,2],"finite":4,"total":4,"bins":4},"spectrum":[],"llm_card":"layer1.bias: shape (4,), 4 parameters, dtype float32. Scale: L2 norm 0.229129, RMS 0.114564, mean -0.0125, std 0.11388, range [-0.2, 0.1]. Sparsity: 0.25 zeros.","llm":{"mode":"full","text":"# WSP weight rendering\n# source: examples/tiny_mlp.json\n# tensors: 1; parameters: 4; bytes: 16\n# mode: full; budget: 1600 tokens (estimated)\n# Values are row-major. Token counts are estimates, not tokenizer counts.\n\n## layer1.bias shape=(4,) dtype=float32\n[ 0.1 , -0.2 ,  0.05,  0.  ]","estimated_tokens":71,"truncated":false,"included_tensors":1,"total_tensors":1,"notes":[]}},"layer2.weight":{"name":"layer2.weight","shape":[2,4],"dtype":"float32","stats":{"name":"layer2.weight","shape":[2,4],"dtype":"float32","numel":8,"nbytes":32,"nonzero":8,"mean":0.17500000540167093,"std":0.4736823869008619,"min":-0.699999988079071,"max":0.800000011920929,"abs_mean":0.45000000577419996,"l2_norm":1.4282857012535908,"rms":0.5049752524140987,"sparsity":0.0,"finite_fraction":1.0,"effective_rank":1.9802146086384669,"participation_ratio":1.8583549076040982,"spectral_entropy":0.9856567929515334,"condition_number":1.3276821266615986,"top_singular_values":[1.1408779928858084,0.8593005584510643],"top_rows":[{"index":1,"norm":1.0488088744543962},{"index":0,"norm":0.9695359659502911}],"top_cols":[{"index":1,"norm":0.9219544521943205},{"index":3,"norm":0.8944272043279197},{"index":0,"norm":0.5830951956177974},{"index":2,"norm":0.22360680108197992}],"notes":[]},"matrix":{"rows":2,"cols":4,"values":[0.5,-0.699999988079071,0.20000000298023224,0.4000000059604645,-0.30000001192092896,0.6000000238418579,-0.10000000149011612,0.800000011920929],"row_norms":[0.9695360064506531,1.0488088130950928],"col_norms":[0.5830951929092407,0.9219544529914856,0.22360680997371674,0.8944272398948669],"clip":0.7930000102519988,"source_ndim":2,"source_shape":[2,4],"note":null},"histogram":{"edges":[-0.699999988079071,-0.512499988079071,-0.32499998807907104,-0.13749998807907104,0.050000011920928955,0.23750001192092896,0.42500001192092896,0.612500011920929,0.800000011920929],"counts":[1,0,1,1,1,1,2,1],"finite":8,"total":8,"bins":8},"spectrum":[1.1408779928858084,0.8593005584510643],"llm_card":"layer2.weight: shape (2, 4), 8 parameters, dtype float32. Scale: L2 norm 1.42829, RMS 0.504975, mean 0.175, std 0.473682, range [-0.7, 0.8]. Sparsity: 0 zeros. Spectrum: effective rank 1.98021 of 4, spectral entropy 0.985657, condition number 1.32768. Largest rows: 1 (norm 1.049), 0 (norm 0.9695). Largest columns: 1 (norm 0.922), 3 (norm 0.8944), 0 (norm 0.5831), 2 (norm 0.2236).","llm":{"mode":"full","text":"# WSP weight rendering\n# source: examples/tiny_mlp.json\n# tensors: 1; parameters: 8; bytes: 32\n# mode: full; budget: 1600 tokens (estimated)\n# Values are row-major. Token counts are estimates, not tokenizer counts.\n\n## layer2.weight shape=(2, 4) dtype=float32\n[[ 0.5, -0.7,  0.2,  0.4],\n [-0.3,  0.6, -0.1,  0.8]]","estimated_tokens":79,"truncated":false,"included_tensors":1,"total_tensors":1,"notes":[]}},"layer2.bias":{"name":"layer2.bias","shape":[2],"dtype":"float32","stats":{"name":"layer2.bias","shape":[2],"dtype":"float32","numel":2,"nbytes":8,"nonzero":2,"mean":-0.02500000037252903,"std":0.07500000111758709,"min":-0.10000000149011612,"max":0.05000000074505806,"abs_mean":0.07500000111758709,"l2_norm":0.11180340054098996,"rms":0.0790569426822497,"sparsity":0.0,"finite_fraction":1.0,"effective_rank":null,"participation_ratio":null,"spectral_entropy":null,"condition_number":null,"top_singular_values":[],"top_rows":[],"top_cols":[],"notes":[]},"matrix":{"rows":1,"cols":2,"values":[0.05000000074505806,-0.10000000149011612],"row_norms":[0.11180340498685837],"col_norms":[0.05000000074505806,0.10000000149011612],"clip":0.09950000148266554,"source_ndim":1,"source_shape":[2],"note":"flattened preview from shape (2,); displayed as 1×2"},"histogram":{"edges":[-0.10000000149011612,-0.02500000037252903,0.05000000074505806],"counts":[1,1],"finite":2,"total":2,"bins":2},"spectrum":[],"llm_card":"layer2.bias: shape (2,), 2 parameters, dtype float32. Scale: L2 norm 0.111803, RMS 0.0790569, mean -0.025, std 0.075, range [-0.1, 0.05]. Sparsity: 0 zeros.","llm":{"mode":"full","text":"# WSP weight rendering\n# source: examples/tiny_mlp.json\n# tensors: 1; parameters: 2; bytes: 8\n# mode: full; budget: 1600 tokens (estimated)\n# Values are row-major. Token counts are estimates, not tokenizer counts.\n\n## layer2.bias shape=(2,) dtype=float32\n[ 0.05, -0.1 ]","estimated_tokens":68,"truncated":false,"included_tensors":1,"total_tensors":1,"notes":[]}}},"llm":{"summary":{"mode":"summary","text":"# WSP weight rendering\n# source: examples/tiny_mlp.json\n# tensors: 4; parameters: 26; bytes: 104\n# mode: summary; budget: 4000 tokens (estimated)\n# Values are row-major. Token counts are estimates, not tokenizer counts.\n\n- layer1.weight | shape=(4, 3) dtype=float32 params=12 | norm=1.76352 rms=0.509084 mean=0.191667 std=0.471625 zeros=0 | eff_rank=2.94762 top_sv=[1.265,0.9117,0.8239]\n\n- layer1.bias | shape=(4,) dtype=float32 params=4 | norm=0.229129 rms=0.114564 mean=-0.0125 std=0.11388 zeros=0.25 | eff_rank=n/a top_sv=[n/a]\n\n- layer2.weight | shape=(2, 4) dtype=float32 params=8 | norm=1.42829 rms=0.504975 mean=0.175 std=0.473682 zeros=0 | eff_rank=1.98021 top_sv=[1.141,0.8593]\n\n- layer2.bias | shape=(2,) dtype=float32 params=2 | norm=0.111803 rms=0.0790569 mean=-0.025 std=0.075 zeros=0 | eff_rank=n/a top_sv=[n/a]","estimated_tokens":207,"truncated":false,"included_tensors":4,"total_tensors":4,"notes":[]},"cards":{"mode":"cards","text":"# WSP weight rendering\n# source: examples/tiny_mlp.json\n# tensors: 4; parameters: 26; bytes: 104\n# mode: cards; budget: 8000 tokens (estimated)\n# Values are row-major. Token counts are estimates, not tokenizer counts.\n\n### layer1.weight: shape (4, 3), 12 parameters, dtype float32. Scale: L2 norm 1.76352, RMS 0.509084, mean 0.191667, std 0.471625, range [-0.6, 0.9]. Sparsity: 0 zeros. Spectrum: effective rank 2.94762 of 3, spectral entropy 0.983966, condition number 1.53521. Largest rows: 1 (norm 0.9695), 0 (norm 0.9), 2 (norm 0.8602), 3 (norm 0.7874). Largest columns: 0 (norm 1.095), 1 (norm 1.034), 2 (norm 0.9165).\n\n### layer1.bias: shape (4,), 4 parameters, dtype float32. Scale: L2 norm 0.229129, RMS 0.114564, mean -0.0125, std 0.11388, range [-0.2, 0.1]. Sparsity: 0.25 zeros.\n\n### layer2.weight: shape (2, 4), 8 parameters, dtype float32. Scale: L2 norm 1.42829, RMS 0.504975, mean 0.175, std 0.473682, range [-0.7, 0.8]. Sparsity: 0 zeros. Spectrum: effective rank 1.98021 of 4, spectral entropy 0.985657, condition number 1.32768. Largest rows: 1 (norm 1.049), 0 (norm 0.9695). Largest columns: 1 (norm 0.922), 3 (norm 0.8944), 0 (norm 0.5831), 2 (norm 0.2236).\n\n### layer2.bias: shape (2,), 2 parameters, dtype float32. Scale: L2 norm 0.111803, RMS 0.0790569, mean -0.025, std 0.075, range [-0.1, 0.05]. Sparsity: 0 zeros.","estimated_tokens":335,"truncated":false,"included_tensors":4,"total_tensors":4,"notes":[]}},"manifest":{"source":"examples/tiny_mlp.json","tensor_count":4,"total_parameters":26,"total_bytes":104,"tensors":[{"name":"layer1.weight","shape":[4,3],"dtype":"float32","numel":12,"nbytes":48},{"name":"layer1.bias","shape":[4],"dtype":"float32","numel":4,"nbytes":16},{"name":"layer2.weight","shape":[2,4],"dtype":"float32","numel":8,"nbytes":32},{"name":"layer2.bias","shape":[2],"dtype":"float32","numel":2,"nbytes":8}],"metadata":{"name":"tiny_mlp","note":"Synthetic 2-layer MLP used by the WSP tool examples.","task":"demo"},"fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda"},"compare":{"source":"/tmp/tiny_mlp_task.npz","fingerprint":"sha256:43b18383993e201ac3c9a85ce5bd51414b4dd895e2d7ec4e3ff323075bc9f6ea","manifest":{"source":"/tmp/tiny_mlp_task.npz","tensor_count":4,"total_parameters":26,"total_bytes":104,"tensors":[{"name":"layer1.weight","shape":[4,3],"dtype":"float32","numel":12,"nbytes":48},{"name":"layer1.bias","shape":[4],"dtype":"float32","numel":4,"nbytes":16},{"name":"layer2.weight","shape":[2,4],"dtype":"float32","numel":8,"nbytes":32},{"name":"layer2.bias","shape":[2],"dtype":"float32","numel":2,"nbytes":8}],"metadata":{"name":"tiny_mlp","note":"Synthetic 2-layer MLP used by the WSP tool examples.","task":"demo"},"fingerprint":"sha256:43b18383993e201ac3c9a85ce5bd51414b4dd895e2d7ec4e3ff323075bc9f6ea"},"summary":{"tensor_count":4,"total_parameters":26,"changed_params":1,"changed_fraction":0.038461538461538464,"changed_tensors":1,"total_delta_norm":0.19999998807907104,"total_base_norm":2.2836374624821,"relative_delta":0.0875795704724524,"top_tensors":[{"name":"layer2.weight","delta_norm":0.19999998807907104,"changed_params":1,"changed_fraction":0.125}]},"diff_tensors":{"layer1.weight":{"name":"layer1.weight","status":"unchanged","base_shape":[4,3],"edited_shape":[4,3],"base_numel":12,"changed_params":0,"changed_fraction":0.0,"delta_norm":0.0,"base_norm":1.76351921274169,"relative_delta":0.0,"max_abs_delta":0.0,"finite_fraction":1.0,"delta_rank":0,"top_delta_singular_values":[0.0,0.0,0.0],"top_rows":[{"index":3,"norm":0.0},{"index":2,"norm":0.0},{"index":1,"norm":0.0},{"index":0,"norm":0.0}],"top_cols":[{"index":2,"norm":0.0},{"index":1,"norm":0.0},{"index":0,"norm":0.0}],"notes":[]},"layer1.bias":{"name":"layer1.bias","status":"unchanged","base_shape":[4],"edited_shape":[4],"base_numel":4,"changed_params":0,"changed_fraction":0.0,"delta_norm":0.0,"base_norm":0.22912878816207696,"relative_delta":0.0,"max_abs_delta":0.0,"finite_fraction":1.0,"delta_rank":null,"top_delta_singular_values":[],"top_rows":[],"top_cols":[],"notes":[]},"layer2.weight":{"name":"layer2.weight","status":"changed","base_shape":[2,4],"edited_shape":[2,4],"base_numel":8,"changed_params":1,"changed_fraction":0.125,"delta_norm":0.19999998807907104,"base_norm":1.4282857012535908,"relative_delta":0.1400279985323617,"max_abs_delta":0.19999998807907104,"finite_fraction":1.0,"delta_rank":1,"top_delta_singular_values":[0.19999998807907104,0.0],"top_rows":[{"index":0,"norm":0.19999998807907104},{"index":1,"norm":0.0}],"top_cols":[{"index":0,"norm":0.19999998807907104},{"index":3,"norm":0.0},{"index":2,"norm":0.0},{"index":1,"norm":0.0}],"notes":[]},"layer2.bias":{"name":"layer2.bias","status":"unchanged","base_shape":[2],"edited_shape":[2],"base_numel":2,"changed_params":0,"changed_fraction":0.0,"delta_norm":0.0,"base_norm":0.11180340054098996,"relative_delta":0.0,"max_abs_delta":0.0,"finite_fraction":1.0,"delta_rank":null,"top_delta_singular_values":[],"top_rows":[],"top_cols":[],"notes":[]}},"tensors":{"layer1.weight":{"values":[0.800000011920929,-0.4000000059604645,0.10000000149011612,-0.20000000298023224,0.8999999761581421,-0.30000001192092896,0.4000000059604645,0.30000001192092896,0.699999988079071,-0.6000000238418579,0.10000000149011612,0.5],"shape":[4,3],"clip":0.8889999800920487,"delta_clip":0.0,"histogram":{"edges":[-0.6000000238418579,-0.4750000238418579,-0.3500000238418579,-0.2250000238418579,-0.10000002384185791,0.02499997615814209,0.1499999761581421,0.2749999761581421,0.3999999761581421,0.5249999761581421,0.6499999761581421,0.7749999761581421,0.8999999761581421],"counts":[1,1,1,1,0,2,0,1,2,0,1,2],"finite":12,"total":12,"bins":12},"delta_histogram":{"edges":[-0.5,-0.4166666666666667,-0.33333333333333337,-0.25,-0.16666666666666669,-0.08333333333333337,0.0,0.08333333333333326,0.16666666666666663,0.25,0.33333333333333326,0.41666666666666663,0.5],"counts":[0,0,0,0,0,0,12,0,0,0,0,0],"finite":12,"total":12,"bins":12},"spectrum":[1.264870880060522,0.9117456578001021,0.8239062604244793],"delta_spectrum":[0.0,0.0,0.0],"status":"unchanged","changed_params":0,"changed_fraction":0.0,"delta_norm":0.0,"relative_delta":0.0,"delta_rank":0},"layer1.bias":{"values":[0.10000000149011612,-0.20000000298023224,0.05000000074505806,0.0],"shape":[4],"clip":0.19700000293552872,"delta_clip":0.0,"histogram":{"edges":[-0.20000000298023224,-0.12500000186264515,-0.05000000074505806,0.02500000037252903,0.10000000149011612],"counts":[1,0,1,2],"finite":4,"total":4,"bins":4},"delta_histogram":{"edges":[-0.5,-0.25,0.0,0.25,0.5],"counts":[0,0,4,0],"finite":4,"total":4,"bins":4},"spectrum":[],"delta_spectrum":[],"status":"unchanged","changed_params":0,"changed_fraction":0.0,"delta_norm":0.0,"relative_delta":0.0,"delta_rank":null},"layer2.weight":{"values":[0.699999988079071,-0.699999988079071,0.20000000298023224,0.4000000059604645,-0.30000001192092896,0.6000000238418579,-0.10000000149011612,0.800000011920929],"shape":[2,4],"clip":0.7930000102519988,"delta_clip":0.18599998891353603,"histogram":{"edges":[-0.699999988079071,-0.512499988079071,-0.32499998807907104,-0.13749998807907104,0.050000011920928955,0.23750001192092896,0.42500001192092896,0.612500011920929,0.800000011920929],"counts":[1,0,1,1,1,1,1,2],"finite":8,"total":8,"bins":8},"delta_histogram":{"edges":[0.0,0.02499999850988388,0.04999999701976776,0.07499999552965164,0.09999999403953552,0.1249999925494194,0.14999999105930328,0.17499998956918716,0.19999998807907104],"counts":[7,0,0,0,0,0,0,1],"finite":8,"total":8,"bins":8},"spectrum":[1.2134312576279676,0.8986571152155698],"delta_spectrum":[0.19999998807907104,0.0],"status":"changed","changed_params":1,"changed_fraction":0.125,"delta_norm":0.19999998807907104,"relative_delta":0.1400279985323617,"delta_rank":1},"layer2.bias":{"values":[0.05000000074505806,-0.10000000149011612],"shape":[2],"clip":0.09950000148266554,"delta_clip":0.0,"histogram":{"edges":[-0.10000000149011612,-0.02500000037252903,0.05000000074505806],"counts":[1,1],"finite":2,"total":2,"bins":2},"delta_histogram":{"edges":[-0.5,0.0,0.5],"counts":[0,2],"finite":2,"total":2,"bins":2},"spectrum":[],"delta_spectrum":[],"status":"unchanged","changed_params":0,"changed_fraction":0.0,"delta_norm":0.0,"relative_delta":0.0,"delta_rank":null}},"missing_in_edited":[],"missing_in_base":[],"notes":[]}}</script>
+<script>
+(() => {
+  "use strict";
+
+  const DATA = JSON.parse(document.getElementById("wsp-data").textContent);
+  const TENSORS = DATA.tensors || {};
+  const NAMES = DATA.tensor_order || Object.keys(TENSORS);
+  const HAS_COMPARE = Boolean(DATA.compare && DATA.compare.tensors);
+  const STATE = {
+    name: null,
+    view: "heatmap",
+    mode: "base",
+    zoom: 1,
+    row: null,
+    col: null,
+    llm: "tensor"
+  };
+  const VIEW = { display: null, rows: 0, cols: 0, cellW: 0, cellH: 0 };
+  const $ = (id) => document.getElementById(id);
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function fmt(value, digits = 4) {
+    if (value === null || value === undefined) return "n/a";
+    const n = Number(value);
+    if (!Number.isFinite(n)) return String(value);
+    if (n === 0) return "0";
+    const abs = Math.abs(n);
+    if (abs >= 100000 || abs < 0.001) return n.toExponential(3);
+    return parseFloat(n.toPrecision(digits)).toString();
+  }
+
+  function fmtInt(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n.toLocaleString("en-US") : "n/a";
+  }
+
+  function humanBytes(value) {
+    let n = Number(value);
+    if (!Number.isFinite(n)) return "n/a";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let unit = 0;
+    while (n >= 1024 && unit < units.length - 1) { n /= 1024; unit += 1; }
+    return (unit === 0 ? Math.round(n) : n.toFixed(1)) + " " + units[unit];
+  }
+
+  function currentTensor() {
+    return STATE.name ? TENSORS[STATE.name] : null;
+  }
+
+  function currentCompare() {
+    if (!HAS_COMPARE || !STATE.name) return null;
+    return DATA.compare.tensors[STATE.name] || null;
+  }
+
+  function sourceRange(index, total, displayTotal) {
+    const d = Math.max(1, displayTotal || total || 1);
+    const start = Math.floor(index * (total || 1) / d);
+    const end = Math.max(start + 1, Math.floor((index + 1) * (total || 1) / d));
+    return [start, Math.min(total || 1, end)];
+  }
+
+  function writeHash() {
+    if (!STATE.name) return;
+    const params = new URLSearchParams();
+    params.set("tensor", STATE.name);
+    params.set("view", STATE.view);
+    if (HAS_COMPARE) params.set("mode", STATE.mode);
+    params.set("zoom", String(STATE.zoom));
+    if (STATE.row !== null) params.set("row", String(STATE.row));
+    if (STATE.col !== null) params.set("col", String(STATE.col));
+    history.replaceState(null, "", "#" + params.toString());
+  }
+
+  function readHash() {
+    const params = new URLSearchParams(location.hash.replace(/^#/, ""));
+    const name = params.get("tensor");
+    if (name && TENSORS[name]) STATE.name = name;
+    const view = params.get("view");
+    if (["heatmap", "spectrum", "histogram"].includes(view)) STATE.view = view;
+    const mode = params.get("mode");
+    if (HAS_COMPARE && ["base", "edited", "delta"].includes(mode)) STATE.mode = mode;
+    const zoom = Number(params.get("zoom"));
+    if (params.get("zoom") !== null && Number.isFinite(zoom)) STATE.zoom = Math.max(1, Math.min(8, zoom));
+    const rowParam = params.get("row");
+    const colParam = params.get("col");
+    const row = rowParam === null ? NaN : Number(rowParam);
+    const col = colParam === null ? NaN : Number(colParam);
+    STATE.row = Number.isInteger(row) && row >= 0 ? row : null;
+    STATE.col = Number.isInteger(col) && col >= 0 ? col : null;
+  }
+
+  function selectTensor(name) {
+    if (!TENSORS[name]) return;
+    STATE.name = name;
+    STATE.row = null;
+    STATE.col = null;
+    renderAll();
+  }
+
+  function updateTreeActive() {
+    document.querySelectorAll(".tree-leaf").forEach((button) => {
+      button.classList.toggle("active", button.dataset.name === STATE.name);
+    });
+  }
+
+  function buildTree() {
+    const host = $("tensor-tree");
+    clear(host);
+    if (!NAMES.length) {
+      host.appendChild(el("div", "empty", "No tensors in this bundle."));
+      return;
+    }
+    const root = { label: "", children: new Map(), name: null };
+    NAMES.forEach((name) => {
+      const parts = String(name).split(/[./]/).filter(Boolean);
+      if (!parts.length) parts.push(String(name));
+      let node = root;
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        const key = "group:" + parts[i];
+        if (!node.children.has(key)) {
+          node.children.set(key, { label: parts[i], children: new Map(), name: null });
+        }
+        node = node.children.get(key);
+      }
+      node.children.set("leaf:" + name, {
+        label: parts[parts.length - 1] || String(name),
+        children: null,
+        name: name
+      });
+    });
+
+    function renderNode(node) {
+      const fragment = document.createDocumentFragment();
+      node.children.forEach((child) => {
+        if (child.name) {
+          const tensor = TENSORS[child.name];
+          const button = el("button", "tree-leaf", child.label);
+          button.type = "button";
+          button.dataset.name = child.name;
+          const meta = el("span", "leaf-meta", `${tensor.shape.join("×")} · ${fmtInt(tensor.stats.numel)}`);
+          button.appendChild(meta);
+          button.addEventListener("click", () => selectTensor(child.name));
+          fragment.appendChild(button);
+        } else {
+          const details = el("details", "tree-group");
+          details.open = true;
+          const summary = el("summary", null, child.label);
+          details.appendChild(summary);
+          details.appendChild(renderNode(child));
+          fragment.appendChild(details);
+        }
+      });
+      return fragment;
+    }
+
+    host.appendChild(renderNode(root));
+    updateTreeActive();
+  }
+
+  function filterTree(query) {
+    const q = query.trim().toLowerCase();
+    document.querySelectorAll(".tree-leaf").forEach((button) => {
+      button.hidden = Boolean(q) && !button.dataset.name.toLowerCase().includes(q);
+    });
+    document.querySelectorAll(".tree-group").forEach((group) => {
+      const visible = Array.from(group.querySelectorAll(".tree-leaf")).some((leaf) => !leaf.hidden);
+      group.hidden = Boolean(q) && !visible;
+      if (q) group.open = true;
+    });
+  }
+
+  function buildMeta() {
+    const meta = DATA.meta || {};
+    $("title").textContent = meta.title || "WSP Explorer";
+    document.title = (meta.title || "WSP Explorer") + " · WSP Explorer";
+    $("subtitle").textContent = meta.source ? "source: " + meta.source : "Weight-space inspection, rendered locally.";
+    $("tensor-count").textContent = fmtInt(meta.tensor_count) + " tensors";
+    $("footer-meta").textContent = `${meta.tool_version || "wsp"} · ${meta.generated_utc || ""}`;
+
+    const host = $("meta");
+    clear(host);
+    const chips = [
+      ["tensors", fmtInt(meta.tensor_count)],
+      ["parameters", fmtInt(meta.total_parameters)],
+      ["size", humanBytes(meta.total_bytes)],
+      ["fingerprint", meta.fingerprint ? meta.fingerprint.slice(0, 22) + "…" : "n/a"]
+    ];
+    chips.forEach(([label, value]) => {
+      const chip = el("span", "chip");
+      chip.appendChild(el("span", null, label));
+      chip.appendChild(el("strong", null, value));
+      if (label === "fingerprint") chip.title = meta.fingerprint || "";
+      host.appendChild(chip);
+    });
+  }
+
+  function updateControls() {
+    document.querySelectorAll("#view-tabs button").forEach((button) => {
+      const active = button.dataset.view === STATE.view;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.querySelectorAll("#diff-toggle button").forEach((button) => {
+      button.classList.toggle("active", button.dataset.mode === STATE.mode);
+    });
+    $("zoom-label").textContent = STATE.zoom.toFixed(STATE.zoom % 1 === 0 ? 0 : 1) + "×";
+    $("diff-toggle").hidden = !HAS_COMPARE;
+    $("llm-mode").value = STATE.llm;
+    updateTreeActive();
+  }
+
+  function colorFor(value, clip) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "#e4e9ec";
+    const scale = Math.max(1e-12, Number(clip) || 1);
+    const t = Math.max(-1, Math.min(1, Number(value) / scale));
+    if (t >= 0) {
+      const r = Math.round(255 + (192 - 255) * t);
+      const g = Math.round(255 + (57 - 255) * t);
+      const b = Math.round(255 + (43 - 255) * t);
+      return `rgb(${r},${g},${b})`;
+    }
+    const u = -t;
+    const r = Math.round(255 + (44 - 255) * u);
+    const g = Math.round(255 + (90 - 255) * u);
+    const b = Math.round(255 + (160 - 255) * u);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function robustClip(values) {
+    const sample = [];
+    const stride = Math.max(1, Math.floor(values.length / 6000));
+    for (let i = 0; i < values.length; i += stride) {
+      const value = values[i];
+      if (value !== null && value !== undefined && Number.isFinite(Number(value))) {
+        sample.push(Math.abs(Number(value)));
+      }
+    }
+    if (!sample.length) return 1;
+    sample.sort((a, b) => a - b);
+    return Math.max(1e-12, sample[Math.floor(sample.length * 0.99)] || sample[sample.length - 1] || 1);
+  }
+
+  function downsample(rows, cols, values, maxSize = 512) {
+    if (rows <= maxSize && cols <= maxSize) {
+      return { rows, cols, values, aggregated: false };
+    }
+    const outRows = Math.min(rows, maxSize);
+    const outCols = Math.min(cols, maxSize);
+    const out = new Array(outRows * outCols).fill(null);
+    for (let i = 0; i < outRows; i += 1) {
+      const r0 = Math.floor(i * rows / outRows);
+      const r1 = Math.max(r0 + 1, Math.floor((i + 1) * rows / outRows));
+      for (let j = 0; j < outCols; j += 1) {
+        const c0 = Math.floor(j * cols / outCols);
+        const c1 = Math.max(c0 + 1, Math.floor((j + 1) * cols / outCols));
+        let sum = 0;
+        let count = 0;
+        for (let r = r0; r < r1; r += 1) {
+          for (let c = c0; c < c1; c += 1) {
+            const value = values[r * cols + c];
+            if (value !== null && value !== undefined && Number.isFinite(Number(value))) {
+              sum += Number(value);
+              count += 1;
+            }
+          }
+        }
+        out[i * outCols + j] = count ? sum / count : null;
+      }
+    }
+    return { rows: outRows, cols: outCols, values: out, aggregated: true };
+  }
+
+  function displayValues() {
+    const tensor = currentTensor();
+    if (!tensor) return null;
+    const matrix = tensor.matrix;
+    let values = matrix.values;
+    let clip = matrix.clip;
+    let note = matrix.note;
+    const compare = currentCompare();
+    if (STATE.mode !== "base" && compare) {
+      if (!compare.values || compare.values.length !== values.length) {
+        return { error: "This tensor does not have a compatible edited value array." };
+      }
+      if (STATE.mode === "edited") {
+        values = compare.values;
+        clip = compare.clip || clip;
+        note = "Edited weights.";
+      } else {
+        values = values.map((value, index) => {
+          const other = compare.values[index];
+          return value === null || other === null || value === undefined || other === undefined
+            ? null
+            : Number(other) - Number(value);
+        });
+        clip = compare.delta_clip || robustClip(values);
+        note = "Delta: edited minus base.";
+      }
+    }
+    return { values, clip, note, tensor, matrix };
+  }
+
+  function showCanvasMessage(message) {
+    $("weight-canvas").style.display = "none";
+    $("svg-host").style.display = "grid";
+    $("svg-host").hidden = false;
+    clear($("svg-host"));
+    $("svg-host").appendChild(el("div", "empty", message));
+    $("empty").hidden = true;
+    $("lens").hidden = true;
+  }
+
+  function setLegend(parts) {
+    const host = $("legend");
+    clear(host);
+    parts.forEach((part) => {
+      if (part && part.node) host.appendChild(part.node);
+      else if (part instanceof Node) host.appendChild(part);
+      else if (typeof part === "string") host.appendChild(el("span", null, part));
+    });
+  }
+
+  function drawHeatmap() {
+    const payload = displayValues();
+    if (!payload || payload.error) {
+      showCanvasMessage(payload ? payload.error : "Select a tensor to inspect.");
+      return;
+    }
+    const { values, clip, note, tensor, matrix } = payload;
+    const rows = matrix.rows;
+    const cols = matrix.cols;
+    if (!rows || !cols || !values || !values.length) {
+      showCanvasMessage("This tensor has no values to draw.");
+      return;
+    }
+    if (values.length !== rows * cols) {
+      showCanvasMessage("Tensor data and shape do not agree.");
+      return;
+    }
+    const display = downsample(rows, cols, values, 512);
+    VIEW.display = display;
+    VIEW.rows = rows;
+    VIEW.cols = cols;
+
+    const wrap = $("canvas-wrap");
+    const availW = Math.max(180, wrap.clientWidth - 32);
+    const availH = Math.max(200, Math.min(560, window.innerHeight * 0.46));
+    let cellW = Math.max(1, Math.min(40, Math.floor(availW / Math.max(1, display.cols))));
+    let cellH = Math.max(1, Math.min(40, Math.floor(availH / Math.max(1, display.rows))));
+    if (display.rows === 1) cellH = Math.max(26, Math.min(92, Math.floor(availH * 0.55)));
+    if (display.cols === 1) cellW = Math.max(26, Math.min(92, Math.floor(availW * 0.55)));
+    cellW *= STATE.zoom;
+    cellH *= STATE.zoom;
+    const maxPixels = 9000;
+    const shrink = Math.min(1, maxPixels / Math.max(1, display.cols * cellW, display.rows * cellH));
+    cellW = Math.max(1, cellW * shrink);
+    cellH = Math.max(1, cellH * shrink);
+    VIEW.cellW = cellW;
+    VIEW.cellH = cellH;
+
+    const width = Math.max(1, Math.round(display.cols * cellW));
+    const height = Math.max(1, Math.round(display.rows * cellH));
+    const canvas = $("weight-canvas");
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+    canvas.style.display = "block";
+    $("svg-host").hidden = true;
+    $("empty").hidden = true;
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+
+    for (let r = 0; r < display.rows; r += 1) {
+      for (let c = 0; c < display.cols; c += 1) {
+        ctx.fillStyle = colorFor(display.values[r * display.cols + c], clip);
+        ctx.fillRect(
+          Math.floor(c * cellW),
+          Math.floor(r * cellH),
+          Math.max(1, Math.ceil(cellW)),
+          Math.max(1, Math.ceil(cellH))
+        );
+      }
+    }
+
+    if (STATE.row !== null && STATE.row < display.rows) {
+      ctx.strokeStyle = "#0f766e";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(0.5, Math.floor(STATE.row * cellH) + 0.5, width - 1, Math.max(2, cellH - 1));
+    }
+    if (STATE.col !== null && STATE.col < display.cols) {
+      ctx.strokeStyle = "#0f766e";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(Math.floor(STATE.col * cellW) + 0.5, 0.5, Math.max(2, cellW - 1), height - 1);
+    }
+
+    const parts = [];
+    const bar = el("span", "legend-bar");
+    bar.title = "blue = negative, white = zero, red = positive";
+    parts.push(bar);
+    parts.push(`clip ±${fmt(clip)}`);
+    parts.push("blue negative");
+    parts.push("white zero");
+    parts.push("red positive");
+    if (display.aggregated) {
+      parts.push(partBadge(`aggregated to ${display.rows}×${display.cols}`));
+    }
+    if (matrix.source_ndim !== 2) {
+      parts.push(partBadge(`flattened from ${matrix.source_shape.join("×")}`));
+    }
+    if (note) parts.push(note);
+    setLegend(parts);
+  }
+
+  function partBadge(text) {
+    const badge = el("span", "badge", text);
+    return { node: badge };
+  }
+
+  function sourceCell(value, range) {
+    if (!range) return "";
+    return `source rows ${range[0]}–${range[1] - 1}, cols ${range[2]}–${range[3] - 1} (mean)`;
+  }
+
+  function onCanvasMove(event) {
+    if (STATE.view !== "heatmap" || !VIEW.display || !VIEW.display.values.length) return;
+    const canvas = $("weight-canvas");
+    const rect = canvas.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const col = Math.floor(x / VIEW.cellW);
+    const row = Math.floor(y / VIEW.cellH);
+    if (row < 0 || col < 0 || row >= VIEW.display.rows || col >= VIEW.display.cols) {
+      $("lens").hidden = true;
+      return;
+    }
+    const value = VIEW.display.values[row * VIEW.display.cols + col];
+    const lens = $("lens");
+    let text = `${fmt(value, 6)} · row ${row}, col ${col}`;
+    if (VIEW.display.aggregated) {
+      const rr = sourceRange(row, VIEW.rows, VIEW.display.rows);
+      const cc = sourceRange(col, VIEW.cols, VIEW.display.cols);
+      text += `\n${sourceCell(value, [rr[0], rr[1], cc[0], cc[1]])}`;
+    }
+    lens.textContent = text;
+    lens.hidden = false;
+    lens.style.left = Math.min(window.innerWidth - 20, event.clientX + 14) + "px";
+    lens.style.top = Math.min(window.innerHeight - 20, event.clientY + 14) + "px";
+  }
+
+  function onCanvasClick(event) {
+    if (STATE.view !== "heatmap" || !VIEW.display) return;
+    const canvas = $("weight-canvas");
+    const rect = canvas.getBoundingClientRect();
+    const col = Math.floor((event.clientX - rect.left) / VIEW.cellW);
+    const row = Math.floor((event.clientY - rect.top) / VIEW.cellH);
+    if (row < 0 || col < 0 || row >= VIEW.display.rows || col >= VIEW.display.cols) return;
+    STATE.row = STATE.row === row ? null : row;
+    STATE.col = STATE.col === col ? null : col;
+    writeHash();
+    drawHeatmap();
+    renderStats();
+  }
+
+  function drawSpectrum() {
+    const tensor = currentTensor();
+    if (!tensor) { showCanvasMessage("Select a tensor to inspect."); return; }
+    const compare = currentCompare();
+    let values = tensor.spectrum || [];
+    let label = "Base singular values";
+    if (STATE.mode === "edited" && compare && compare.spectrum && compare.spectrum.length) {
+      values = compare.spectrum;
+      label = "Edited singular values";
+    } else if (STATE.mode === "delta" && compare && compare.delta_spectrum && compare.delta_spectrum.length) {
+      values = compare.delta_spectrum;
+      label = "Delta singular values (edited − base)";
+    }
+    if (!values.length) {
+      showCanvasMessage("No 2-D singular-value spectrum for this tensor.");
+      return;
+    }
+    const host = $("svg-host");
+    $("weight-canvas").style.display = "none";
+    host.hidden = false;
+    host.style.display = "grid";
+    clear(host);
+    const width = Math.max(560, Math.min(980, $("canvas-wrap").clientWidth - 40));
+    const height = 320;
+    const pad = 46;
+    const max = Math.max(...values.map(Number), 1e-12);
+    const n = values.length;
+    const points = values.map((value, index) => {
+      const x = n === 1 ? width / 2 : pad + index * (width - 2 * pad) / (n - 1);
+      const y = height - pad - (Number(value) / max) * (height - 2 * pad);
+      return [x, y];
+    });
+    let svg = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${label}">`;
+    svg += `<rect x="0" y="0" width="${width}" height="${height}" fill="#fff"/>`;
+    for (let i = 0; i <= 4; i += 1) {
+      const y = pad + i * (height - 2 * pad) / 4;
+      const value = max * (1 - i / 4);
+      svg += `<line x1="${pad}" y1="${y}" x2="${width - pad}" y2="${y}" stroke="#e6ecef" stroke-width="1"/>`;
+      svg += `<text x="8" y="${y + 4}" fill="#7b8892" font-family="ui-monospace,monospace" font-size="10">${fmt(value, 3)}</text>`;
+    }
+    for (let i = 0; i < n; i += 1) {
+      const x = points[i][0];
+      const y = points[i][1];
+      svg += `<line x1="${x}" y1="${height - pad}" x2="${x}" y2="${y}" stroke="#0f766e" stroke-width="7" stroke-opacity="0.16"/>`;
+    }
+    svg += `<polyline fill="none" stroke="#0f766e" stroke-width="2.4" points="${points.map((p) => p[0].toFixed(2) + "," + p[1].toFixed(2)).join(" ")}"/>`;
+    points.forEach((point, index) => {
+      svg += `<circle cx="${point[0].toFixed(2)}" cy="${point[1].toFixed(2)}" r="3.2" fill="#0f766e"><title>${index}: ${fmt(values[index], 6)}</title></circle>`;
+    });
+    svg += `<text x="${width / 2}" y="${height - 12}" text-anchor="middle" fill="#64717c" font-family="ui-monospace,monospace" font-size="10">singular value index</text>`;
+    svg += `<text x="${pad}" y="${pad - 18}" fill="#18232c" font-family="ui-sans-serif,system-ui" font-size="12">${label}</text>`;
+    svg += "</svg>";
+    host.innerHTML = svg;
+    $("empty").hidden = true;
+    setLegend([`top ${n} singular values`, `max ${fmt(max)}`, tensor.stats.effective_rank !== null ? `effective rank ${fmt(tensor.stats.effective_rank)}` : "effective rank n/a"]);
+  }
+
+  function drawHistogram() {
+    const tensor = currentTensor();
+    if (!tensor) { showCanvasMessage("Select a tensor to inspect."); return; }
+    const compare = currentCompare();
+    let histogram = tensor.histogram;
+    let label = "Base value distribution";
+    if (STATE.mode === "edited" && compare && compare.histogram) {
+      histogram = compare.histogram;
+      label = "Edited value distribution";
+    } else if (STATE.mode === "delta" && compare && compare.delta_histogram) {
+      histogram = compare.delta_histogram;
+      label = "Delta distribution";
+    }
+    if (!histogram || !histogram.counts || !histogram.counts.length) {
+      showCanvasMessage("No finite values to histogram.");
+      return;
+    }
+    const host = $("svg-host");
+    $("weight-canvas").style.display = "none";
+    host.hidden = false;
+    host.style.display = "grid";
+    clear(host);
+    const width = Math.max(560, Math.min(980, $("canvas-wrap").clientWidth - 40));
+    const height = 320;
+    const pad = 46;
+    const counts = histogram.counts.map(Number);
+    const max = Math.max(...counts, 1);
+    const n = counts.length;
+    const barW = (width - 2 * pad) / Math.max(1, n);
+    let svg = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${label}">`;
+    svg += `<rect x="0" y="0" width="${width}" height="${height}" fill="#fff"/>`;
+    for (let i = 0; i <= 4; i += 1) {
+      const y = pad + i * (height - 2 * pad) / 4;
+      svg += `<line x1="${pad}" y1="${y}" x2="${width - pad}" y2="${y}" stroke="#e6ecef" stroke-width="1"/>`;
+      svg += `<text x="8" y="${y + 4}" fill="#7b8892" font-family="ui-monospace,monospace" font-size="10">${fmtInt(max * (1 - i / 4))}</text>`;
+    }
+    counts.forEach((count, index) => {
+      const h = (count / max) * (height - 2 * pad);
+      const x = pad + index * barW;
+      const y = height - pad - h;
+      const edge = histogram.edges && histogram.edges[index] !== undefined ? fmt(histogram.edges[index], 4) : "";
+      svg += `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${Math.max(1, barW - 1).toFixed(2)}" height="${h.toFixed(2)}" fill="#2c5aa0" fill-opacity="0.78"><title>${edge} to ${histogram.edges && histogram.edges[index + 1] !== undefined ? fmt(histogram.edges[index + 1], 4) : ""}: ${fmtInt(count)}</title></rect>`;
+    });
+    const lo = histogram.edges && histogram.edges.length ? fmt(histogram.edges[0], 4) : "n/a";
+    const hi = histogram.edges && histogram.edges.length ? fmt(histogram.edges[histogram.edges.length - 1], 4) : "n/a";
+    svg += `<text x="${pad}" y="${height - 12}" fill="#64717c" font-family="ui-monospace,monospace" font-size="10">${lo}</text>`;
+    svg += `<text x="${width - pad}" y="${height - 12}" text-anchor="end" fill="#64717c" font-family="ui-monospace,monospace" font-size="10">${hi}</text>`;
+    svg += `<text x="${pad}" y="${pad - 18}" fill="#18232c" font-family="ui-sans-serif,system-ui" font-size="12">${label}</text>`;
+    svg += "</svg>";
+    host.innerHTML = svg;
+    $("empty").hidden = true;
+    setLegend([`${fmtInt(histogram.finite)} finite values`, `${fmtInt(histogram.total)} total`, `bins: ${fmtInt(histogram.bins)}`]);
+  }
+
+  function drawCurrentView() {
+    $("lens").hidden = true;
+    if (STATE.view === "spectrum") drawSpectrum();
+    else if (STATE.view === "histogram") drawHistogram();
+    else drawHeatmap();
+  }
+
+  function statCard(label, value) {
+    const card = el("div", "stat");
+    card.appendChild(el("span", "stat-label", label));
+    card.appendChild(el("span", "stat-value", value));
+    return card;
+  }
+
+  function addRankList(host, title, items, type) {
+    if (!items || !items.length) return;
+    host.appendChild(el("h3", null, title));
+    const list = el("ul", "rank-list");
+    items.slice(0, 8).forEach((item) => {
+      const row = el("li");
+      row.appendChild(el("span", null, `${type} ${item.index}`));
+      row.appendChild(el("span", "mono", fmt(item.norm)));
+      list.appendChild(row);
+    });
+    host.appendChild(list);
+  }
+
+  function renderStats() {
+    const host = $("stats-panel");
+    clear(host);
+    const tensor = currentTensor();
+    if (!tensor) {
+      host.appendChild(el("div", "empty", "Select a tensor to inspect."));
+      return;
+    }
+    const stats = tensor.stats;
+    host.appendChild(el("h2", null, "Inspector"));
+    host.appendChild(el("div", "tensor-title", tensor.name));
+    host.appendChild(el("div", "muted", `${tensor.shape.join(" × ")} · ${tensor.dtype} · ${fmtInt(stats.numel)} parameters`));
+
+    const grid = el("div", "stat-grid");
+    grid.appendChild(statCard("L2 norm", fmt(stats.l2_norm)));
+    grid.appendChild(statCard("mean", fmt(stats.mean)));
+    grid.appendChild(statCard("std", fmt(stats.std)));
+    grid.appendChild(statCard("zero fraction", fmt(stats.sparsity)));
+    grid.appendChild(statCard("effective rank", stats.effective_rank === null ? "n/a" : fmt(stats.effective_rank)));
+    grid.appendChild(statCard("condition", stats.condition_number === null ? "n/a" : fmt(stats.condition_number)));
+    host.appendChild(grid);
+
+    const matrix = tensor.matrix;
+    if (STATE.row !== null && matrix.rows) {
+      const range = sourceRange(STATE.row, matrix.rows, VIEW.display ? VIEW.display.rows : matrix.rows);
+      const norm = matrix.row_norms && matrix.row_norms[range[0]] !== undefined ? fmt(matrix.row_norms[range[0]]) : "n/a";
+      host.appendChild(el("p", "muted", `Selected row${range[1] - range[0] > 1 ? "s" : ""} ${range[0]}–${range[1] - 1} · norm ${norm}`));
+    }
+    if (STATE.col !== null && matrix.cols) {
+      const range = sourceRange(STATE.col, matrix.cols, VIEW.display ? VIEW.display.cols : matrix.cols);
+      const norm = matrix.col_norms && matrix.col_norms[range[0]] !== undefined ? fmt(matrix.col_norms[range[0]]) : "n/a";
+      host.appendChild(el("p", "muted", `Selected column${range[1] - range[0] > 1 ? "s" : ""} ${range[0]}–${range[1] - 1} · norm ${norm}`));
+    }
+
+    addRankList(host, "Largest rows", stats.top_rows, "row");
+    addRankList(host, "Largest columns", stats.top_cols, "col");
+
+    const compare = currentCompare();
+    const diff = HAS_COMPARE && DATA.compare.diff_tensors ? DATA.compare.diff_tensors[tensor.name] : null;
+    if (compare && diff) {
+      const card = el("div", "compare-card");
+      card.appendChild(el("h3", null, "Comparison"));
+      const grid = el("div", "compare-grid");
+      const rows = [
+        ["status", diff.status || "n/a"],
+        ["changed parameters", fmtInt(diff.changed_params)],
+        ["changed fraction", fmt(diff.changed_fraction)],
+        ["delta norm", fmt(diff.delta_norm)],
+        ["relative delta", fmt(diff.relative_delta)],
+        ["delta rank", diff.delta_rank === null ? "n/a" : fmtInt(diff.delta_rank)]
+      ];
+      rows.forEach(([label, value]) => {
+        grid.appendChild(el("span", null, label));
+        grid.appendChild(el("span", null, value));
+      });
+      card.appendChild(grid);
+      host.appendChild(card);
+    }
+
+    if (stats.notes && stats.notes.length) {
+      host.appendChild(el("p", "note", stats.notes.join("; ")));
+    }
+    if (matrix.note) {
+      host.appendChild(el("p", "note", matrix.note));
+    }
+  }
+
+  function renderLlm() {
+    const tensor = currentTensor();
+    let payload = null;
+    if (STATE.llm === "summary") payload = DATA.llm.summary;
+    else if (STATE.llm === "cards") payload = DATA.llm.cards;
+    else payload = tensor ? tensor.llm : null;
+    const meta = $("llm-meta");
+    const pre = $("llm-text");
+    if (!payload) {
+      meta.textContent = "";
+      pre.textContent = "No render available.";
+      return;
+    }
+    meta.textContent = `${payload.mode || STATE.llm} · ~${fmtInt(payload.estimated_tokens)} tokens · ${payload.truncated ? "truncated to budget" : "complete"}`;
+    pre.textContent = payload.text || "No render available.";
+  }
+
+  function renderSelection() {
+    const tensor = currentTensor();
+    if (!tensor) {
+      $("selection-name").textContent = "—";
+      $("selection-meta").textContent = "Choose a tensor from the tree.";
+      return;
+    }
+    $("selection-name").textContent = tensor.name;
+    $("selection-meta").textContent = `${tensor.shape.join(" × ")} · ${tensor.dtype} · ${fmtInt(tensor.stats.numel)} parameters`;
+  }
+
+  function renderAll() {
+    if (!STATE.name && NAMES.length) STATE.name = NAMES[0];
+    updateControls();
+    renderSelection();
+    drawCurrentView();
+    renderStats();
+    renderLlm();
+    writeHash();
+  }
+
+  function download(filename, text, type) {
+    const blob = new Blob([text], { type: type || "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function safeName(text) {
+    return String(text || "model").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80);
+  }
+
+  function exportView() {
+    const tensor = currentTensor();
+    if (!tensor) return;
+    const payload = {
+      meta: DATA.meta,
+      selection: {
+        tensor: STATE.name,
+        view: STATE.view,
+        mode: STATE.mode,
+        zoom: STATE.zoom,
+        row: STATE.row,
+        col: STATE.col,
+        llm: STATE.llm
+      },
+      tensor: {
+        name: tensor.name,
+        shape: tensor.shape,
+        dtype: tensor.dtype,
+        stats: tensor.stats,
+        matrix: {
+          rows: tensor.matrix.rows,
+          cols: tensor.matrix.cols,
+          clip: tensor.matrix.clip,
+          source_ndim: tensor.matrix.source_ndim,
+          source_shape: tensor.matrix.source_shape,
+          note: tensor.matrix.note
+        },
+        spectrum: tensor.spectrum
+      },
+      compare: currentCompare(),
+      manifest: DATA.manifest
+    };
+    download(safeName(DATA.meta.title) + ".view.json", JSON.stringify(payload, null, 2));
+  }
+
+  function copyLlm() {
+    const text = $("llm-text").textContent;
+    const button = $("copy-llm");
+    const done = () => {
+      button.textContent = "Copied";
+      window.setTimeout(() => { button.textContent = "Copy"; }, 1200);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+
+  function fallbackCopy(text, done) {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    try { document.execCommand("copy"); done(); } catch (error) { /* no-op */ }
+    textarea.remove();
+  }
+
+  function init() {
+    buildMeta();
+    buildTree();
+    $("search").addEventListener("input", (event) => filterTree(event.target.value));
+    document.querySelectorAll("#view-tabs button").forEach((button) => {
+      button.addEventListener("click", () => {
+        STATE.view = button.dataset.view;
+        renderAll();
+      });
+    });
+    document.querySelectorAll("#diff-toggle button").forEach((button) => {
+      button.addEventListener("click", () => {
+        STATE.mode = button.dataset.mode;
+        renderAll();
+      });
+    });
+    document.querySelectorAll("[data-zoom]").forEach((button) => {
+      button.addEventListener("click", () => {
+        if (button.dataset.zoom === "reset") STATE.zoom = 1;
+        else if (button.dataset.zoom === "in") STATE.zoom = Math.min(8, STATE.zoom + 1);
+        else STATE.zoom = Math.max(1, STATE.zoom - 1);
+        renderAll();
+      });
+    });
+    $("llm-mode").addEventListener("change", (event) => {
+      STATE.llm = event.target.value;
+      renderLlm();
+    });
+    $("copy-llm").addEventListener("click", copyLlm);
+    $("download-json").addEventListener("click", exportView);
+    $("download-manifest").addEventListener("click", () => {
+      download(safeName(DATA.meta.title) + ".manifest.json", JSON.stringify(DATA.manifest, null, 2));
+    });
+    const canvas = $("weight-canvas");
+    canvas.addEventListener("mousemove", onCanvasMove);
+    canvas.addEventListener("mouseleave", () => { $("lens").hidden = true; });
+    canvas.addEventListener("click", onCanvasClick);
+    document.addEventListener("keydown", (event) => {
+      if (event.target && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+      if (event.key === "+" || event.key === "=") {
+        STATE.zoom = Math.min(8, STATE.zoom + 1);
+        renderAll();
+      } else if (event.key === "-") {
+        STATE.zoom = Math.max(1, STATE.zoom - 1);
+        renderAll();
+      } else if (event.key === "0") {
+        STATE.zoom = 1;
+        renderAll();
+      } else if (event.key === "j" || event.key === "k") {
+        if (!NAMES.length) return;
+        const index = Math.max(0, NAMES.indexOf(STATE.name));
+        const next = event.key === "j" ? (index + 1) % NAMES.length : (index - 1 + NAMES.length) % NAMES.length;
+        selectTensor(NAMES[next]);
+      }
+    });
+    window.addEventListener("hashchange", () => {
+      readHash();
+      renderAll();
+    });
+    let resizeFrame = null;
+    window.addEventListener("resize", () => {
+      if (resizeFrame) cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = null;
+        if (STATE.view === "heatmap") drawHeatmap();
+      });
+    });
+    readHash();
+    if (!STATE.name && NAMES.length) STATE.name = NAMES[0];
+    renderAll();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

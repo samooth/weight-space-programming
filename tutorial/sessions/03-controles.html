@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Sesión 3 — Controles y baselines | WSP Tutorial</title>
+<link rel="stylesheet" href="../assets/shared.css" />
 <link rel="stylesheet" href="../assets/tutorial.css" />
 </head>
 <body class="deep-mode">
@@ -65,6 +66,7 @@
         <pre>python -m wsp edit examples/tiny_mlp.json --op scale --tensor layer2.bias --factor 0.0 --out /tmp/tiny_mlp_baseline.npz
 python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz</pre>
       </div>
+      <div class="deep-only"><p style="color:var(--muted);font-size:13px;margin-top:8px">Modo profundo: el baseline solo-output suele cambiar menos parámetros que el edit estructurado.</p></div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
 

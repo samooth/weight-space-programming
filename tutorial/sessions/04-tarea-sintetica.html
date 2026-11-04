@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Sesión 4 — Tarea sintética | WSP Tutorial</title>
+<link rel="stylesheet" href="../assets/shared.css" />
 <link rel="stylesheet" href="../assets/tutorial.css" />
 </head>
 <body class="deep-mode">
@@ -44,6 +45,7 @@
         <div class="step-status">pendiente</div>
       </div>
       <p>Crea un edit pequeño y conocido sobre <code>tiny_mlp</code>.</p>
+      <div class="deep-only"><p style="color:var(--muted);font-size:13px;margin-top:8px">Si tu shell no soporta process substitution, crea los vectores en archivos y usa --u /tmp/u.txt --v /tmp/v.txt.</p></div>
       <div class="command-block">
         <button class="copy-btn">Copiar</button>
         <pre>python -m wsp edit examples/tiny_mlp.json --op rank1 --tensor layer2.weight --u <(printf '1 0') --v <(printf '1 0 0 0') --strength 0.2 --out /tmp/tiny_mlp_task.npz
@@ -70,7 +72,7 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_task.npz
           <h4>base vs tarea</h4>
           <a class="btn btn-ghost btn-sm" href="../labs/tiny_mlp_compare.html" target="_blank" rel="noopener">Abrir laboratorio</a>
         </div>
-        <iframe src="../labs/tiny_mlp_compare.html" title="Explorador comparación"></iframe>
+        <iframe src="../labs/tiny_mlp_task.html" title="Explorador tarea"></iframe>
       </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
