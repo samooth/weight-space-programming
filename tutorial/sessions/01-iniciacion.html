@@ -6,7 +6,7 @@
 <title>Sesión 1 — Iniciación | WSP Tutorial</title>
 <link rel="stylesheet" href="../assets/tutorial.css" />
 </head>
-<body>
+<body class="deep-mode">
 <a class="skip-link" href="#main">Saltar al contenido</a>
 <div class="progress" id="progress"></div>
 <canvas id="bg-canvas"></canvas>
@@ -21,6 +21,7 @@
       <a href="#lab">Laboratorio</a>
       <a href="#checkpoint">Checkpoint</a>
     </div>
+    <button class="mode-toggle" id="mode-toggle" type="button">Modo rápido</button>
     <a class="navcta" href="../index.html">Volver</a>
   </div>
 </nav>
@@ -52,6 +53,9 @@ python -m pip install --upgrade pip
 pip install -e .</pre>
       </div>
       <p>Solo NumPy es obligatorio. El resto es opcional.</p>
+      <div class="deep-only">
+        <p style="color:var(--muted);font-size:13px;margin-top:8px">Modo profundo: el fingerprint incluye nombres, shapes, dtypes y bytes row-major. Por eso es determinista y sensible a cualquier cambio.</p>
+      </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
 

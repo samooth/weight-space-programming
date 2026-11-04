@@ -156,7 +156,19 @@
   });
   updateStepUI();
 
-  // --- quiz helpers ---
+  // --- adaptive mode ---
+  const modeBtn = document.getElementById('mode-toggle');
+  function applyMode(deep){
+    document.body.classList.toggle('deep-mode', deep);
+    if (modeBtn) modeBtn.textContent = deep ? 'Modo rápido' : 'Modo profundo';
+    try{ localStorage.setItem('wsp-tutorial-mode', deep?'deep':'fast'); }catch(e){}
+  }
+  let deep = true;
+  try{ deep = localStorage.getItem('wsp-tutorial-mode') !== 'fast'; }catch(e){}
+  applyMode(deep);
+  if (modeBtn){
+    modeBtn.addEventListener('click', ()=>applyMode(!document.body.classList.contains('deep-mode')));
+  }
   window.wspQuiz = function(inputId, expected, feedbackId){
     const inp = document.getElementById(inputId);
     const fb = document.getElementById(feedbackId);

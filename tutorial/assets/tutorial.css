@@ -163,4 +163,8 @@ footer .container{display:flex;justify-content:space-between;flex-wrap:wrap;gap:
 .skip-link{position:absolute;left:-9999px;top:0;padding:8px 12px;background:var(--accent);color:#fff;z-index:100;border-radius:0 0 8px 0}
 .skip-link:focus{left:0}
 *:focus-visible{outline:2px solid var(--accent2);outline-offset:3px}
-@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none}}
+/* adaptive content */
+.deep-only{display:none}
+body.deep-mode .deep-only{display:block}
+.mode-toggle{padding:8px 14px;border-radius:999px;border:1px solid var(--border);background:rgba(255,255,255,0.05);color:var(--muted);font-size:12px;cursor:pointer}
+.mode-toggle:hover{color:var(--text);background:rgba(255,255,255,0.09)}
