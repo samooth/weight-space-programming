@@ -1,0 +1,536 @@
+"""Optional local workbench server for WSP (stdlib only).
+
+This is Phase 2 of the web studio plan: a localhost-only server with lazy tensor
+slicing, diff/render endpoints, edit preview, and manifest-producing apply.
+It deliberately uses only the Python standard library so the core package keeps
+its "numpy only" dependency promise; FastAPI remains an optional future extra.
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.server
+import json
+import socket
+import threading
+import urllib.parse
+from http import HTTPStatus
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+
+import numpy as np
+
+from . import __version__
+from .diff import diff_bundles
+from .edit import (
+    EditResult,
+    graft,
+    merge,
+    project_out,
+    prune,
+    rank1,
+    save_edit,
+    scale,
+)
+from .errors import WspError
+from .io import TensorBundle, load_bundle, save_bundle
+from .render import render_bundle
+from .stats import bundle_stats
+from .util import to_jsonable, write_text
+
+
+SUPPORTED_SUFFIXES = {".json", ".npz", ".safetensors", ".pt", ".pth", ".bin", ".npy"}
+
+
+def _safe_relative(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise WspError("a relative path is required")
+    value = value.strip().replace("\\", "/")
+    if value.startswith("/"):
+        raise WspError("absolute paths are not allowed")
+    parts = [part for part in value.split("/") if part not in ("", ".")]
+    if any(part == ".." for part in parts):
+        raise WspError("path traversal is not allowed")
+    if not parts:
+        raise WspError("a relative path is required")
+    return "/".join(parts)
+
+
+def _resolve_under(root: Path, relative: str) -> Path:
+    root = root.resolve()
+    candidate = (root / relative).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise WspError("path escapes the allowed root") from exc
+    return candidate
+
+
+def _resolve_model(roots: Sequence[Path], root_index: int, relative: str) -> Path:
+    if root_index < 0 or root_index >= len(roots):
+        raise WspError("unknown root index")
+    relative = _safe_relative(relative)
+    path = _resolve_under(roots[root_index], relative)
+    if not path.exists():
+        raise WspError(f"model not found: {relative}")
+    if path.is_file() and path.suffix.lower() not in SUPPORTED_SUFFIXES:
+        raise WspError(f"unsupported model format: {path.suffix}")
+    return path
+
+
+def _load_model(roots: Sequence[Path], root_index: int, relative: str) -> TensorBundle:
+    path = _resolve_model(roots, root_index, relative)
+    bundle = load_bundle(path)
+    if bundle.source is None:
+        bundle.source = str(path)
+    return bundle
+
+
+def _list_models(roots: Sequence[Path]) -> List[Dict[str, Any]]:
+    models: List[Dict[str, Any]] = []
+    for index, root in enumerate(roots):
+        root = root.resolve()
+        if not root.exists():
+            continue
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            if path.suffix.lower() not in SUPPORTED_SUFFIXES:
+                continue
+            try:
+                relative = path.relative_to(root).as_posix()
+            except ValueError:
+                continue
+            models.append(
+                {
+                    "id": f"{index}:{relative}",
+                    "root": index,
+                    "path": relative,
+                    "source": str(path),
+                    "size_bytes": path.stat().st_size,
+                }
+            )
+    return models
+
+
+def _parse_slice(spec: str, shape: Sequence[int]) -> tuple:
+    ndim = len(shape)
+    if not spec:
+        return (slice(None),) * ndim
+    if spec.startswith("flat:"):
+        # Returns a flat slice as a 1-D array.
+        body = spec[len("flat:") :]
+        if ":" in body:
+            start_s, end_s = body.split(":", 1)
+            start = int(start_s) if start_s.strip() else 0
+            end = int(end_s) if end_s.strip() else None
+        else:
+            start = int(body)
+            end = start + 1
+        # Sentinel handled by caller; here return a marker tuple.
+        return ("__flat__", start, end)
+    parts = [part.strip() for part in spec.split(",")]
+    slices: List[Any] = []
+    for part in parts:
+        if part == "" or part == ":":
+            slices.append(slice(None))
+        elif ":" in part:
+            start_s, end_s = part.split(":", 1)
+            slices.append(
+                slice(
+                    int(start_s) if start_s.strip() else None,
+                    int(end_s) if end_s.strip() else None,
+                )
+            )
+        else:
+            slices.append(int(part))
+    while len(slices) < ndim:
+        slices.append(slice(None))
+    return tuple(slices[:ndim])
+
+
+def _apply_slice(arr: np.ndarray, spec: str) -> np.ndarray:
+    parsed = _parse_slice(spec, arr.shape)
+    if parsed and parsed[0] == "__flat__":
+        flat = np.asarray(arr).ravel()
+        start = parsed[1]
+        end = parsed[2]
+        return flat[start:end]
+    return np.asarray(arr)[parsed]
+
+
+def _tensor_payload(arr: np.ndarray, sliced: np.ndarray) -> Dict[str, Any]:
+    return {
+        "shape": [int(v) for v in arr.shape],
+        "dtype": str(arr.dtype),
+        "sliced_shape": [int(v) for v in np.asarray(sliced).shape],
+        "values": to_jsonable(sliced),
+    }
+
+
+def _apply_edit_op(bundle: TensorBundle, params: Dict[str, Any]) -> EditResult:
+    op = params.get("op")
+    tensor = params.get("tensor")
+    if not tensor:
+        raise WspError("--tensor is required for edit")
+    if op == "project_out":
+        direction_path = params.get("direction")
+        if not direction_path:
+            raise WspError("--direction is required for project_out")
+        from .util import load_vector
+
+        direction = load_vector(direction_path)
+        axis = params.get("axis") or "output"
+        strength = float(params.get("strength", 1.0))
+        return project_out(bundle, tensor, direction, axis=axis, strength=strength)
+    if op == "scale":
+        arr = bundle.get(tensor)
+        if arr.ndim == 1:
+            size = arr.shape[0]
+        elif arr.ndim == 2:
+            axis = params.get("axis") or "rows"
+            size = arr.shape[0] if axis == "rows" else arr.shape[1]
+        else:
+            raise WspError(f"{tensor}: scale requires a 1-D or 2-D tensor")
+        from .util import parse_indices
+
+        indices = (
+            parse_indices(params.get("indices"), size)
+            if params.get("indices") not in (None, "")
+            else None
+        )
+        factor = float(params.get("factor", 2.0))
+        axis = params.get("axis") or "rows"
+        return scale(bundle, tensor, factor=factor, indices=indices, axis=axis)
+    if op == "rank1":
+        if not params.get("u") or not params.get("v"):
+            raise WspError("--u and --v are required for rank1")
+        from .util import load_vector
+
+        u = load_vector(params["u"])
+        v = load_vector(params["v"])
+        strength = float(params.get("strength", 1.0))
+        return rank1(bundle, tensor, u, v, strength=strength)
+    if op == "prune":
+        fraction = float(params.get("fraction", 0.1))
+        return prune(bundle, tensor, fraction=fraction)
+    if op == "merge":
+        other_path = params.get("other")
+        if not other_path:
+            raise WspError("--other is required for merge")
+        other = load_bundle(other_path)
+        alpha = float(params.get("alpha", 0.5))
+        mode = params.get("mode", "interpolate")
+        return merge(bundle, other, alpha=alpha, mode=mode)
+    if op == "graft":
+        tensors = params.get("tensors")
+        if not tensors:
+            raise WspError("--tensors is required for graft")
+        names = [item.strip() for item in str(tensors).split(",") if item.strip()]
+        if not names:
+            raise WspError("--tensors must name at least one tensor")
+        donor = load_bundle(params.get("donor"))
+        return graft(bundle, donor, names)
+    raise WspError(f"unknown edit operator: {op}")
+
+
+class WspRequestHandler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    roots: List[Path] = []
+    output_root: Path = Path(".")
+    csrf_token: str = ""
+    max_request_size: int = 1_000_000
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # Keep the server quiet by default; errors still surface.
+        return
+
+    def _send_json(self, status: int, payload: Any) -> None:
+        data = json.dumps(to_jsonable(payload), ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_text(self, status: int, text: str, content_type: str = "text/plain; charset=utf-8") -> None:
+        data = text.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read_json(self) -> Dict[str, Any]:
+        length_header = self.headers.get("Content-Length")
+        if length_header is None:
+            raise WspError("Content-Length is required")
+        try:
+            length = int(length_header)
+        except ValueError as exc:
+            raise WspError("invalid Content-Length") from exc
+        if length < 0 or length > self.max_request_size:
+            raise WspError("request body too large")
+        raw = self.rfile.read(length)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise WspError(f"invalid JSON body: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise WspError("JSON body must be an object")
+        return payload
+
+    def _check_csrf(self) -> None:
+        token = self.headers.get("X-CSRF-Token", "")
+        if not self.csrf_token or token != self.csrf_token:
+            raise WspError("invalid or missing CSRF token")
+
+    def _query(self) -> Dict[str, str]:
+        parsed = urllib.parse.urlsplit(self.path)
+        return {key: values[-1] for key, values in urllib.parse.parse_qs(parsed.query).items()}
+
+    def _root_index(self, query: Dict[str, str]) -> int:
+        raw = query.get("root", "0")
+        try:
+            return int(raw)
+        except ValueError as exc:
+            raise WspError("root must be an integer") from exc
+
+    def _model_params(self, query: Dict[str, str]) -> tuple:
+        root = self._root_index(query)
+        relative = _safe_relative(query.get("path", ""))
+        return root, relative
+
+    def do_GET(self) -> None:
+        self.request.settimeout(30)
+        parsed = urllib.parse.urlsplit(self.path)
+        route = parsed.path.rstrip("/") or "/"
+        query = self._query()
+        try:
+            if route == "/":
+                self._send_text(
+                    HTTPStatus.OK,
+                    "<!doctype html><html><head><meta charset=utf-8><title>WSP Serve</title></head>"
+                    "<body><h1>WSP Serve</h1><p>Localhost-only workbench API. "
+                    "Use /api/health, /api/csrf, /api/models.</p></body></html>",
+                    "text/html; charset=utf-8",
+                )
+                return
+            if route == "/api/health":
+                self._send_json(HTTPStatus.OK, {"status": "ok", "version": __version__, "roots": [str(p) for p in self.roots]})
+                return
+            if route == "/api/csrf":
+                self._send_json(HTTPStatus.OK, {"csrf_token": self.csrf_token})
+                return
+            if route == "/api/models":
+                self._send_json(HTTPStatus.OK, {"models": _list_models(self.roots), "csrf_token": self.csrf_token})
+                return
+            if route == "/api/model":
+                root, relative = self._model_params(query)
+                bundle = _load_model(self.roots, root, relative)
+                self._send_json(HTTPStatus.OK, {"root": root, "path": relative, "manifest": bundle.manifest()})
+                return
+            if route == "/api/tensor":
+                root, relative = self._model_params(query)
+                name = query.get("name")
+                if not name:
+                    raise WspError("name is required")
+                bundle = _load_model(self.roots, root, relative)
+                if name not in bundle.tensors:
+                    raise WspError(f"tensor not found: {name}")
+                arr = bundle.tensors[name]
+                sliced = _apply_slice(arr, query.get("slice", ""))
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "root": root,
+                        "path": relative,
+                        "name": name,
+                        "slice": query.get("slice", ""),
+                        **_tensor_payload(arr, sliced),
+                    },
+                )
+                return
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+        except WspError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        except Exception as exc:  # pragma: no cover - defensive
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+
+    def do_POST(self) -> None:
+        self.request.settimeout(30)
+        parsed = urllib.parse.urlsplit(self.path)
+        route = parsed.path.rstrip("/") or "/"
+        try:
+            self._check_csrf()
+            body = self._read_json()
+            if route == "/api/diff":
+                base = body.get("base")
+                edited = body.get("edited")
+                if not isinstance(base, dict) or not isinstance(edited, dict):
+                    raise WspError("base and edited objects are required")
+                base_bundle = _load_model(self.roots, int(base.get("root", 0)), _safe_relative(base.get("path", "")))
+                edited_bundle = _load_model(self.roots, int(edited.get("root", 0)), _safe_relative(edited.get("path", "")))
+                report = diff_bundles(
+                    base_bundle,
+                    edited_bundle,
+                    top_k=int(body.get("top_k", 8)),
+                    max_svd_elements=int(body.get("max_svd_elements", 1_000_000)),
+                    compute_svd=bool(body.get("compute_svd", True)),
+                    include_fingerprint=bool(body.get("include_fingerprint", True)),
+                )
+                self._send_json(HTTPStatus.OK, {"report": report.to_dict()})
+                return
+            if route == "/api/render":
+                root = int(body.get("root", 0))
+                relative = _safe_relative(body.get("path", ""))
+                bundle = _load_model(self.roots, root, relative)
+                rendered = render_bundle(
+                    bundle,
+                    mode=body.get("mode", "auto"),
+                    budget=int(body.get("budget", 8000)),
+                    top_k=int(body.get("top_k", 64)),
+                    full_max_elements=int(body.get("full_max_elements", 200_000)),
+                    sparse_quantile=float(body.get("sparse_quantile", 0.99)),
+                )
+                self._send_json(HTTPStatus.OK, {"root": root, "path": relative, "render": rendered.to_dict()})
+                return
+            if route == "/api/edits/preview":
+                root = int(body.get("root", 0))
+                relative = _safe_relative(body.get("path", ""))
+                bundle = _load_model(self.roots, root, relative)
+                result = _apply_edit_op(bundle, body)
+                report = diff_bundles(bundle, result.bundle, compute_svd=False)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "summary": result.summary,
+                        "manifest": result.manifest,
+                        "diff": report.to_dict(),
+                    },
+                )
+                return
+            if route == "/api/edits/apply":
+                root = int(body.get("root", 0))
+                relative = _safe_relative(body.get("path", ""))
+                bundle = _load_model(self.roots, root, relative)
+                result = _apply_edit_op(bundle, body)
+                out_relative = _safe_relative(body.get("out", ""))
+                output_path = _resolve_under(self.output_root, out_relative)
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                save_bundle(result.bundle, output_path)
+                manifest_path = output_path.with_name(output_path.name + ".manifest.json")
+                if body.get("manifest"):
+                    manifest_path = _resolve_under(self.output_root, _safe_relative(body["manifest"]))
+                write_text(manifest_path, json.dumps(to_jsonable(result.manifest), indent=2) + "\n")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "out": str(output_path),
+                        "manifest": str(manifest_path),
+                        "result": result.manifest,
+                    },
+                )
+                return
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+        except WspError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        except Exception as exc:  # pragma: no cover - defensive
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
+
+
+class WspServer:
+    def __init__(
+        self,
+        roots: Sequence[Path | str],
+        host: str = "127.0.0.1",
+        port: int = 7860,
+        output_root: Optional[Path | str] = None,
+        max_request_size: int = 1_000_000,
+        csrf_token: Optional[str] = None,
+    ) -> None:
+        self.roots = [Path(root).expanduser().resolve() for root in roots]
+        if not self.roots:
+            raise WspError("at least one --allow-root is required")
+        for root in self.roots:
+            if not root.exists() or not root.is_dir():
+                raise WspError(f"allow-root does not exist or is not a directory: {root}")
+        self.host = host
+        self.port = port
+        self.output_root = Path(output_root).expanduser().resolve() if output_root else self.roots[0]
+        self.output_root.mkdir(parents=True, exist_ok=True)
+        self.max_request_size = max_request_size
+        self.csrf_token = csrf_token or _generate_csrf_token()
+        handler = WspRequestHandler
+        handler.roots = self.roots
+        handler.output_root = self.output_root
+        handler.csrf_token = self.csrf_token
+        handler.max_request_size = self.max_request_size
+        self.httpd = http.server.ThreadingHTTPServer((self.host, self.port), handler)
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_port
+
+    def serve_forever(self) -> None:
+        if self.httpd is None:
+            raise WspError("server is not initialized")
+        self.httpd.serve_forever()
+
+    def shutdown(self) -> None:
+        if self.httpd is not None:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+
+
+def _generate_csrf_token() -> str:
+    import secrets
+
+    return secrets.token_urlsafe(32)
+
+
+def create_server(
+    roots: Sequence[Path | str],
+    host: str = "127.0.0.1",
+    port: int = 7860,
+    output_root: Optional[Path | str] = None,
+    max_request_size: int = 1_000_000,
+    csrf_token: Optional[str] = None,
+) -> WspServer:
+    return WspServer(
+        roots=roots,
+        host=host,
+        port=port,
+        output_root=output_root,
+        max_request_size=max_request_size,
+        csrf_token=csrf_token,
+    )
+
+
+def run_server(
+    roots: Sequence[Path | str],
+    host: str = "127.0.0.1",
+    port: int = 7860,
+    output_root: Optional[Path | str] = None,
+    max_request_size: int = 1_000_000,
+    csrf_token: Optional[str] = None,
+) -> None:
+    server = create_server(
+        roots=roots,
+        host=host,
+        port=port,
+        output_root=output_root,
+        max_request_size=max_request_size,
+        csrf_token=csrf_token,
+    )
+    print(f"wsp serve listening on http://{host}:{port}")
+    print(f"allowed roots: {', '.join(str(p) for p in server.roots)}")
+    print(f"output root: {server.output_root}")
+    print(f"csrf token: {server.csrf_token}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.shutdown()

@@ -16,6 +16,7 @@ from .explore import write_explore
 from .io import TensorBundle, load_bundle
 from .render import render_bundle
 from .report import write_report
+from .serve import run_server
 from .stats import bundle_stats, format_stats_text
 from .util import load_vector, parse_indices, to_jsonable, write_text
 
@@ -275,6 +276,18 @@ def cmd_explore(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    run_server(
+        roots=args.allow_root,
+        host=args.host,
+        port=args.port,
+        output_root=args.output_root,
+        max_request_size=args.max_request_size,
+        csrf_token=getattr(args, "csrf_token", None),
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wsp",
@@ -399,15 +412,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--compare", help="edited bundle to compare against")
     p.add_argument("--title")
     p.add_argument("--top-k", type=int, default=32, help="singular values and outliers to embed")
-    p.add_argument(
-        "--max-elements",
-        type=int,
-        default=200_000,
-        help="maximum embedded elements across base and compare bundles",
-    )
+    p.add_argument("--max-elements", type=int, default=200_000, help="maximum embedded elements across base and compare bundles")
     p.add_argument("--histogram-bins", type=int, default=64)
     p.add_argument("--max-svd-elements", type=int, default=1_000_000)
     p.set_defaults(func=cmd_explore)
+
+    p = sub.add_parser("serve", parents=[loader], help="run a localhost-only WSP workbench server")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=7860)
+    p.add_argument("--allow-root", nargs="+", required=True, help="directories allowed to load models from")
+    p.add_argument("--output-root", help="directory for applied edits (default: first allow-root)")
+    p.add_argument("--max-request-size", type=int, default=1_000_000)
+    p.add_argument("--csrf-token", help="override the generated CSRF token")
+    p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("fingerprint", parents=[loader], help="print a deterministic weight hash")
     p.add_argument("path")

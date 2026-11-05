@@ -87,6 +87,9 @@ python -m wsp report examples/tiny_mlp.json --out /tmp/tiny_mlp.html
 
 # Interactive, offline weight explorer (single HTML file).
 python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp_explore.html
+
+# Localhost workbench server (Phase 2).
+python -m wsp serve --allow-root ./models --port 7860
 python -m wsp explore examples/tiny_mlp.json \
   --compare examples/tiny_mlp_edited.json \
   --out /tmp/tiny_mlp_compare.html
@@ -139,6 +142,7 @@ with `weights_only=True`. Do not use it on untrusted files.
 | `graft BASE DONOR` | Copy named tensors from a donor. | `--tensors`, `--out`, `--manifest` |
 | `report PATH` | Self-contained static HTML report. | `--out`, `--title`, `--max-heatmap`, `--top-k` |
 | `explore PATH` | Self-contained interactive HTML explorer; optional edited twin. | `--out`, `--compare`, `--title`, `--top-k`, `--max-elements`, `--histogram-bins`, `--max-svd-elements` |
+| `serve` | Localhost-only workbench server with lazy tensor slicing and edits. | `--allow-root`, `--host`, `--port`, `--output-root`, `--max-request-size` |
 | `fingerprint PATH` | Print the deterministic bundle hash. | none |
 
 Every command accepts `--help`.

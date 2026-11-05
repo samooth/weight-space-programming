@@ -3,15 +3,30 @@
 Status: **Phase 1 implemented** (`wsp explore`). Phase 2 and later are proposals,
 not commitments.
 
-## Implementation status (Phase 1)
+## Implementation status (Phase 1 and 2)
+
+Phase 1 (`wsp explore`) is implemented as described above:
 
 ```bash
 cd tools
 python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp.html
-python -m wsp explore examples/tiny_mlp.json \
-  --compare examples/tiny_mlp_edited.json \
+python -m wsp explore examples/tiny_mlp.json \\
+  --compare examples/tiny_mlp_edited.json \\
   --out /tmp/tiny_mlp_compare.html
 ```
+
+Phase 2 (`wsp serve`) now has a minimal stdlib implementation:
+
+```bash
+cd tools
+python -m wsp serve --allow-root ./models --port 7860
+```
+
+It binds to `127.0.0.1` by default and exposes JSON endpoints for model listing,
+manifests, tensor slices, diff, render, edit preview, and manifest-producing apply.
+FastAPI/Uvicorn remain an optional future extra; the current server uses only
+the Python standard library. Security controls include allowlisted roots, path
+traversal rejection, a per-session CSRF token, request size limits, and timeouts.
 
 The generated page is one HTML file with inline CSS, JavaScript, and a JSON
 payload. It works from `file://` with no server, network access, CDN, build step,
@@ -20,7 +35,9 @@ or extra dependency. The implementation lives in:
 ```text
 tools/wsp/explore.py           payload construction and HTML writer
 tools/wsp/templates/explore.html
+tools/wsp/serve.py             stdlib workbench server (Phase 2)
 tools/tests/test_wsp.py        payload, cap, compare, escape, and CLI tests
+tools/tests/test_server.py     server API and security tests
 ```
 
 Phase 1 is read-only. It embeds at most 200,000 tensor elements across the base
@@ -360,7 +377,7 @@ Phase 2:
 | M3 | probe panel | activation/attention view linked to selected tensor; behavioral panel |
 | M4 | curriculum mode | prediction/hint workflow and session export |
 
-M1 is implemented in `wsp-tools` 0.2.0. M2-M4 have not started.
+M1 and M2 are implemented in `wsp-tools` 0.2.0 (Phase 2 server is stdlib-only). M3-M4 have not started.
 
 ## 11. Evaluation questions
 
