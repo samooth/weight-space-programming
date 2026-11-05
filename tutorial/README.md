@@ -20,6 +20,12 @@ npm run deploy:tutorial
 Esto ejecuta `rsync -avz --delete tutorial/ user@server.com:/ruta/`.  
 Configura tu clave SSH antes de usarlo.
 
+## Regenerar laboratorios
+
+```bash
+bash tutorial/regenerate_labs.sh
+```
+
 - [Hub interactivo](index.html)
 - [Laboratorios](labs/)
 - [Plan web](PLAN.md)

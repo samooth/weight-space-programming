@@ -64,7 +64,8 @@
       <div class="command-block">
         <button class="copy-btn">Copiar</button>
         <pre>python -m wsp edit examples/tiny_mlp.json --op scale --tensor layer2.bias --factor 0.0 --out /tmp/tiny_mlp_baseline.npz
-python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz</pre>
+python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz
+</pre>
       </div>
       <div class="deep-only"><p style="color:var(--muted);font-size:13px;margin-top:8px">Modo profundo: el baseline solo-output suele cambiar menos parámetros que el edit estructurado.</p></div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
@@ -94,14 +95,80 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz</pre>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
 
+    <div class="step-card" data-step="s3-step4">
+      <div class="step-head">
+        <div class="step-num">4</div>
+        <h3>Operador rank1</h3>
+        <div class="step-status">pendiente</div>
+      </div>
+      <p>Añade una actualización de rango uno.</p>
+      <div class="command-block">
+        <button class="copy-btn">Copiar</button>
+        <pre>python -m wsp edit examples/tiny_mlp.json --op rank1 --tensor layer1.weight --u <(printf '0 1 0 0') --v <(printf '0 0 1') --strength 0.5 --out /tmp/tiny_mlp_rank1.npz
+</pre>
+      </div>
+      <div class="lab-frame">
+        <div class="lab-bar">
+          <h4>rank1</h4>
+          <a class="btn btn-ghost btn-sm" href="../labs/tiny_mlp_rank1.html" target="_blank" rel="noopener">Abrir en pestaña</a>
+        </div>
+        <iframe loading="lazy" src="../labs/tiny_mlp_rank1.html" title="Explorador rank1"></iframe>
+      </div>
+      <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
+    </div>
+
+    <div class="step-card" data-step="s3-step5">
+      <div class="step-head">
+        <div class="step-num">5</div>
+        <h3>Operador merge</h3>
+        <div class="step-status">pendiente</div>
+      </div>
+      <p>Interpola base y editado.</p>
+      <div class="command-block">
+        <button class="copy-btn">Copiar</button>
+        <pre>python -m wsp merge examples/tiny_mlp.json examples/tiny_mlp_edited.json --alpha 0.5 --out /tmp/tiny_mlp_merged.npz
+</pre>
+      </div>
+      <div class="lab-frame">
+        <div class="lab-bar">
+          <h4>merge</h4>
+          <a class="btn btn-ghost btn-sm" href="../labs/tiny_mlp_merged.html" target="_blank" rel="noopener">Abrir en pestaña</a>
+        </div>
+        <iframe loading="lazy" src="../labs/tiny_mlp_merged.html" title="Explorador merge"></iframe>
+      </div>
+      <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
+    </div>
+
+    <div class="step-card" data-step="s3-step6">
+      <div class="step-head">
+        <div class="step-num">6</div>
+        <h3>Operador graft</h3>
+        <div class="step-status">pendiente</div>
+      </div>
+      <p>Injerta un tensor desde un donor.</p>
+      <div class="command-block">
+        <button class="copy-btn">Copiar</button>
+        <pre>python -m wsp graft examples/tiny_mlp.json examples/tiny_mlp_edited.json --tensors layer2.bias --out /tmp/tiny_mlp_grafted.npz
+</pre>
+      </div>
+      <div class="lab-frame">
+        <div class="lab-bar">
+          <h4>graft</h4>
+          <a class="btn btn-ghost btn-sm" href="../labs/tiny_mlp_grafted.html" target="_blank" rel="noopener">Abrir en pestaña</a>
+        </div>
+        <iframe loading="lazy" src="../labs/tiny_mlp_grafted.html" title="Explorador graft"></iframe>
+      </div>
+      <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
+    </div>
+
     <div class="checkpoint" id="checkpoint">
       <h3>Checkpoint de la sesión 3</h3>
       <ul style="color:var(--muted);margin:10px 0 10px 20px;font-size:14px">
         <li>¿Aplicaste al menos un control?</li>
         <li>¿Tu edit supera el baseline?</li>
-        <li>¿El manifiesto sigue en `not_run`?</li>
+        <li>¿El manifiesto sigue en <code>not_run</code>?</li>
       </ul>
-      <div class="result">Estado: <span style="color:var(--accent4)">listo para sesión 4</span> si completaste los 3 pasos.</div>
+      <div class="result">Estado: <span style="color:var(--accent4)">listo para sesión 4</span> si completaste los pasos.</div>
     </div>
 
     <div class="session-nav">
