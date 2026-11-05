@@ -15,18 +15,21 @@ python -m wsp explore examples/tiny_mlp.json \\
   --out /tmp/tiny_mlp_compare.html
 ```
 
-Phase 2 (`wsp serve`) now has a minimal stdlib implementation:
+Phase 2 (`wsp serve`) now has an advanced stdlib implementation:
 
 ```bash
 cd tools
 python -m wsp serve --allow-root ./models --port 7860
 ```
 
-It binds to `127.0.0.1` by default and exposes JSON endpoints for model listing,
-manifests, tensor slices, diff, render, edit preview, and manifest-producing apply.
-FastAPI/Uvicorn remain an optional future extra; the current server uses only
-the Python standard library. Security controls include allowlisted roots, path
-traversal rejection, a per-session CSRF token, request size limits, and timeouts.
+- on-demand explorer generation via `/api/explore`;
+- validation of exported view JSON via `/api/validate`;
+- server-sent events at `/api/events` and broadcast via `/api/broadcast`;
+- lazy tensor slicing, diff, render, edit preview, and manifest-producing apply.
+
+FastAPI/Uvicorn remain an optional future extra. Security controls include
+allowlisted roots, path traversal rejection, per-session CSRF, request size
+limits, and timeouts.
 
 The generated page is one HTML file with inline CSS, JavaScript, and a JSON
 payload. It works from `file://` with no server, network access, CDN, build step,

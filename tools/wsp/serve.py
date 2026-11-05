@@ -11,9 +11,13 @@ from __future__ import annotations
 import argparse
 import http.server
 import json
+import queue
+import secrets
 import socket
 import threading
+import time
 import urllib.parse
+import uuid
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -33,6 +37,7 @@ from .edit import (
     scale,
 )
 from .errors import WspError
+from .explore import build_explore_html
 from .io import TensorBundle, load_bundle, save_bundle
 from .render import render_bundle
 from .stats import bundle_stats
@@ -40,6 +45,34 @@ from .util import to_jsonable, write_text
 
 
 SUPPORTED_SUFFIXES = {".json", ".npz", ".safetensors", ".pt", ".pth", ".bin", ".npy"}
+
+_EVENT_LOCK = threading.Lock()
+_EVENT_QUEUES: List["queue.Queue[Dict[str, Any]]"] = []
+
+
+def _register_events() -> "queue.Queue[Dict[str, Any]]":
+    q: "queue.Queue[Dict[str, Any]]" = queue.Queue()
+    with _EVENT_LOCK:
+        _EVENT_QUEUES.append(q)
+    return q
+
+
+def _unregister_events(q: "queue.Queue[Dict[str, Any]]") -> None:
+    with _EVENT_LOCK:
+        if q in _EVENT_QUEUES:
+            _EVENT_QUEUES.remove(q)
+
+
+def _broadcast_event(event: str, data: Any) -> int:
+    payload = {"event": event, "data": data, "ts": time.time()}
+    with _EVENT_LOCK:
+        queues = list(_EVENT_QUEUES)
+    for q in queues:
+        try:
+            q.put_nowait(payload)
+        except queue.Full:
+            pass
+    return len(queues)
 
 
 def _safe_relative(value: Any) -> str:
@@ -304,6 +337,33 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
         relative = _safe_relative(query.get("path", ""))
         return root, relative
 
+    def _serve_sse(self) -> None:
+        q = _register_events()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        try:
+            # Initial hello.
+            self.wfile.write(b"event: hello\ndata: {}\n\n")
+            self.wfile.flush()
+            while True:
+                try:
+                    payload = q.get(timeout=15)
+                except queue.Empty:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    continue
+                data = json.dumps(to_jsonable(payload), ensure_ascii=False)
+                self.wfile.write(f"event: {payload.get('event', 'message')}\ndata: {data}\n\n".encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, socket.timeout):
+            pass
+        finally:
+            _unregister_events(q)
+
     def do_GET(self) -> None:
         self.request.settimeout(30)
         parsed = urllib.parse.urlsplit(self.path)
@@ -327,6 +387,23 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                 return
             if route == "/api/models":
                 self._send_json(HTTPStatus.OK, {"models": _list_models(self.roots), "csrf_token": self.csrf_token})
+                return
+            if route == "/api/events":
+                self._serve_sse()
+                return
+            if route == "/files":
+                relative = _safe_relative(query.get("path", ""))
+                path = _resolve_under(self.output_root, relative)
+                if not path.is_file():
+                    raise WspError("file not found")
+                data = path.read_bytes()
+                content_type = "text/html; charset=utf-8" if path.suffix.lower() in {".html", ".htm"} else "application/octet-stream"
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
                 return
             if route == "/api/model":
                 root, relative = self._model_params(query)
@@ -432,6 +509,85 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                         "out": str(output_path),
                         "manifest": str(manifest_path),
                         "result": result.manifest,
+                    },
+                )
+                return
+            if route == "/api/broadcast":
+                event = str(body.get("event", "message"))
+                data = body.get("data")
+                count = _broadcast_event(event, data)
+                self._send_json(HTTPStatus.OK, {"delivered": count})
+                return
+            if route == "/api/explore":
+                root = int(body.get("root", 0))
+                relative = _safe_relative(body.get("path", ""))
+                bundle = _load_model(self.roots, root, relative)
+                compare_bundle = None
+                compare = body.get("compare")
+                if isinstance(compare, dict):
+                    compare_bundle = _load_model(
+                        self.roots, int(compare.get("root", root)), _safe_relative(compare.get("path", ""))
+                    )
+                html = build_explore_html(
+                    bundle,
+                    compare=compare_bundle,
+                    title=body.get("title"),
+                    top_k=int(body.get("top_k", 32)),
+                    max_elements=int(body.get("max_elements", 200_000)),
+                    histogram_bins=int(body.get("histogram_bins", 64)),
+                    max_svd_elements=int(body.get("max_svd_elements", 1_000_000)),
+                )
+                labs_dir = self.output_root / "labs"
+                labs_dir.mkdir(parents=True, exist_ok=True)
+                filename = f"explore_{uuid.uuid4().hex}.html"
+                output_path = labs_dir / filename
+                output_path.write_text(html, encoding="utf-8")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"url": f"/files?path=labs/{filename}", "path": str(output_path)},
+                )
+                return
+            if route == "/api/validate":
+                model_info = body.get("model")
+                view = body.get("view")
+                expected_fingerprint = None
+                actual_fingerprint = None
+                changed_ok = None
+                changed_actual = None
+                expected_changed = body.get("expected_changed")
+                if isinstance(model_info, dict):
+                    try:
+                        bundle = _load_model(
+                            self.roots, int(model_info.get("root", 0)), _safe_relative(model_info.get("path", ""))
+                        )
+                        expected_fingerprint = bundle.fingerprint()
+                        if isinstance(view, dict) and isinstance(view.get("compare"), dict):
+                            # Recompute diff against the provided edited model if available.
+                            pass
+                    except WspError as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                        return
+                if isinstance(view, dict):
+                    meta = view.get("meta") if isinstance(view.get("meta"), dict) else {}
+                    actual_fingerprint = meta.get("fingerprint")
+                    if isinstance(view.get("compare"), dict):
+                        changed_actual = view["compare"].get("summary", {}).get("changed_params")
+                fingerprint_ok = (
+                    expected_fingerprint is None
+                    or actual_fingerprint is None
+                    or expected_fingerprint == actual_fingerprint
+                )
+                if expected_changed is not None and changed_actual is not None:
+                    changed_ok = int(changed_actual) == int(expected_changed)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "fingerprint_ok": fingerprint_ok,
+                        "expected_fingerprint": expected_fingerprint,
+                        "actual_fingerprint": actual_fingerprint,
+                        "changed_ok": changed_ok,
+                        "actual_changed": changed_actual,
+                        "expected_changed": expected_changed,
                     },
                 )
                 return

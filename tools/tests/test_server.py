@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import tempfile
 import threading
 import unittest
@@ -62,6 +61,7 @@ class ServerTests(unittest.TestCase):
         self.base = f"http://127.0.0.1:{self.port}"
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+        self.csrf = self._get("/api/csrf")["csrf_token"]
 
     def tearDown(self) -> None:
         self.server.shutdown()
@@ -104,7 +104,6 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 400)
 
     def test_csrf_required(self) -> None:
-        self.csrf = self._get("/api/csrf")["csrf_token"]
         status, _ = self._post(
             "/api/diff",
             {"base": {"root": 0, "path": "base.json"}, "edited": {"root": 0, "path": "edited.json"}},
@@ -113,7 +112,6 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 400)
 
     def test_diff_render_preview_apply(self) -> None:
-        self.csrf = self._get("/api/csrf")["csrf_token"]
         status, diff = self._post(
             "/api/diff",
             {"base": {"root": 0, "path": "base.json"}, "edited": {"root": 0, "path": "edited.json"}, "top_k": 4},
@@ -154,6 +152,36 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(Path(applied["out"]).exists())
         self.assertTrue(Path(applied["manifest"]).exists())
+
+    def test_explore_and_validate(self) -> None:
+        status, explored = self._post(
+            "/api/explore",
+            {"root": 0, "path": "base.json", "compare": {"root": 0, "path": "edited.json"}, "title": "T"},
+            self.csrf,
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("url", explored)
+        with urllib.request.urlopen(self.base + explored["url"]) as response:
+            html = response.read().decode("utf-8")
+        self.assertIn("wsp-data", html)
+        view = json.loads(html.split('<script id="wsp-data" type="application/json">')[1].split("</script>")[0])
+        status, validated = self._post(
+            "/api/validate",
+            {"model": {"root": 0, "path": "base.json"}, "view": view, "expected_changed": 1},
+            self.csrf,
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(validated["fingerprint_ok"])
+        self.assertTrue(validated["changed_ok"])
+
+    def test_broadcast(self) -> None:
+        status, result = self._post(
+            "/api/broadcast",
+            {"event": "ping", "data": {"x": 1}},
+            self.csrf,
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("delivered", result)
 
 
 if __name__ == "__main__":
