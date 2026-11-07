@@ -200,6 +200,29 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz
     </div>
   </div>
 </section>
+
+<div class="container" style="padding:20px 0"><div class="card" style="max-width:320px"><h3>Puntuación</h3><p style="font-size:28px;font-weight:800;color:var(--accent4)"><span data-score>0</span> pts</p><p style="color:var(--muted);font-size:13px">10 pts por paso, -2 por pista.</p></div></div>
+<div class="container" style="padding:20px 0">
+  <div class="card" style="max-width:520px">
+    <h3>Validación de cambios</h3>
+    <p style="color:var(--muted);font-size:14px;margin-bottom:10px">Sube un <code>*.view.json</code> del laboratorio comparado para verificar changed_params.</p>
+    <input type="file" id="valchanged3" accept="application/json" />
+    <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateChanged('valchanged3',1,'valchanged3fb')">Validar</button>
+    <div id="valchanged3fb" class="feedback" aria-live="polite"></div>
+  </div>
+</div>
+<div class="container" style="padding:20px 0">
+  <div class="card" style="max-width:520px">
+    <h3>Exportar sesión</h3>
+    <textarea id="session-notes" placeholder="Notas de la sesión..." style="width:100%;min-height:80px;margin:10px 0;padding:8px;border-radius:8px;border:1px solid var(--border);background:rgba(0,0,0,0.25);color:var(--text)"></textarea>
+    <button class="btn btn-ghost btn-sm" data-export>Descargar JSON</button>
+  </div>
+</div>
+<div class="card" style="max-width:320px;margin-top:12px">
+  <h3>Métricas</h3>
+  <p style="color:var(--muted)">Pasos: <span data-done-count>0</span></p>
+  <p style="color:var(--muted)">Pistas: <span data-hint-count>0</span></p>
+</div>
 </main>
 
 <footer>
