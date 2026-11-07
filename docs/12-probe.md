@@ -4,8 +4,9 @@ Status: **P1-P3 implemented for the scoped adapters.** The NumPy MLP adapter
 (forward pass, activations, logits, behavior, neuron/layer/direction ablation,
 disk cache), the optional transformer adapter (attention, logit lens, head
 ablation), the CLI (`wsp probe`, `wsp probe-hf`) and the server endpoints
-(`POST /api/probe`, `POST /api/probe-hf`) are implemented. The microscope UI
-(P4) remains a plan in [`13-microscope.md`](13-microscope.md).
+(`POST /api/probe`, `POST /api/probe-hf`) are implemented. Microscope M1
+(behavior snapshot) is implemented in [`13-microscope.md`](13-microscope.md);
+M2-M6 remain planned.
 
 ## 1. Objetivo
 
@@ -245,11 +246,13 @@ It rejects paths outside the allowlisted roots, non-`cpu`/`cuda` devices, and
 requests above the token/capture limits. Models are never downloaded and remote
 code is never executed.
 
-### Explorer / Microscope (P4, pendiente)
-- Panel “Behavior” vinculado al tensor seleccionado.
-- Heatmap de atención por cabeza.
-- Activaciones por neurona con selección.
-- Ablación interactiva con antes/después de logits.
+### Explorer / Microscope (P4, M1 done)
+- M1 "Behavior" panel: implemented as `wsp microscope` (static HTML snapshot with
+  input selector, top-k logits, entropy, margin and JSON export). See
+  [`13-microscope.md`](13-microscope.md).
+- Pending (M2-M6): heatmap de atención por cabeza, activaciones por neurona con
+  selección, ablación interactiva con antes/después de logits, vinculación con el
+  explorador de pesos.
 
 ---
 
@@ -309,7 +312,7 @@ Interacciones:
 | P1 | Forward pass + activaciones (numpy MLP) | Un input produce activaciones y logits correctos |
 | P2 | Attention + logit lens (HF adapter) | Atención y logit lens serializados por CLI/API; visualización en P4 |
 | P3 | Ablación de cabezas (HF) | `head:LAYER:HEAD` cambia logits y devuelve delta por CLI/API |
-| P4 | Microscope v1 | Panel interactivo integrado con explorer y serve |
+| P4 | Microscope v1 | Panel interactivo integrado con explorer y serve | M1 done (static snapshot); M2-M6 pending |
 
 ---
 

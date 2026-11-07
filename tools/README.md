@@ -14,7 +14,7 @@ claiming that an edit works.
 
 ## Status
 
-- Version: `0.3.0`
+- Version: `0.4.0`
 - Python: `>=3.9`
 - Core dependency: `numpy`
 - Optional: `safetensors`, `torch`, `transformers` (`hf` extra)
@@ -24,8 +24,9 @@ claiming that an edit works.
 
 The CLI covers inspection, rendering, diffing, edits, static reports, a
 self-contained interactive explorer, a NumPy MLP probe, an optional transformer
-probe (attention, logit lens, head ablation), and a localhost-only workbench
-server. A benchmark runner and the microscope are still planned.
+probe (attention, logit lens, head ablation), a microscope M1 behavior snapshot,
+and a localhost-only workbench server. A benchmark runner and microscope M2-M6
+are still planned.
 
 Nothing in this repository installs packages automatically. The commands below are
 documentation; run them yourself in an environment you control.
@@ -103,6 +104,10 @@ python -m wsp probe examples/tiny_mlp.json --input "1,1,1" \
 python -m wsp probe-hf /path/to/local/model --text "hello" \
   --layers 0 --heads 0,1 --ablate-head head:0:1 --top-k 5 --json
 
+# Microscope M1 behavior snapshot (offline HTML, input selector, top-k, entropy, margin).
+python -m wsp microscope examples/tiny_mlp.json --input "1,0,-1" --input "1,1,1" \
+  --out /tmp/tiny_mlp_microscope.html --top-k 2
+
 # Localhost workbench server (Phase 2).
 python -m wsp serve --allow-root ./models --port 7860
 python -m wsp explore examples/tiny_mlp.json \
@@ -159,6 +164,7 @@ with `weights_only=True`. Do not use it on untrusted files.
 | `explore PATH` | Self-contained interactive HTML explorer; optional edited twin. | `--out`, `--compare`, `--title`, `--top-k`, `--max-elements`, `--histogram-bins`, `--max-svd-elements` |
 | `probe PATH` | NumPy MLP forward pass: activations, logits, behavior and ablations. | `--input`, `--input-file`, `--layers`, `--capture`, `--activation`, `--ablate`, `--direction`, `--top-k`, `--json`, `--no-cache` |
 | `probe-hf DIR` | Optional transformer probe: attention, logit lens and head ablation. | `--text`, `--input-ids`, `--layers`, `--heads`, `--capture`, `--ablate-head`, `--device`, `--json` |
+| `microscope PATH` | Self-contained behavior snapshot: input selector, top-k logits, entropy, margin, JSON export. | `--out`, `--input`, `--text`, `--input-ids`, `--capture`, `--top-k`, `--labels`, `--layers`, `--heads`, `--max-tokens`, `--device` |
 | `serve` | Localhost-only workbench server with lazy tensor slicing and edits. | `--allow-root`, `--host`, `--port`, `--output-root`, `--max-request-size` |
 | `fingerprint PATH` | Print the deterministic bundle hash. | none |
 
@@ -390,13 +396,16 @@ Implemented:
   ablations and cache;
 - `probe-hf` (P2-P3): optional transformer adapter with attention capture, logit
   lens and head-level ablation (Phase 3 of
-  [`../docs/12-probe.md`](../docs/12-probe.md)).
+  [`../docs/12-probe.md`](../docs/12-probe.md));
+- `microscope` (M1): self-contained behavior snapshot with input selector, top-k
+  logits, entropy, margin and JSON export
+  ([plan](../docs/13-microscope.md)).
 
 Planned, not implemented:
 
 - `bench`: WSP-Bench task runner and artifact-complete result records;
-- `microscope`: attention/MLP circuit views and head-level summaries
-  ([plan](../docs/13-microscope.md));
+- `microscope` (M2-M6): attention heatmaps, activation series, ablation and
+  cross-pane linking ([plan](../docs/13-microscope.md));
 - `audit`: manifest verification, budget accounting, and reproducibility checks;
 - sharded safetensors and Hugging Face checkpoint resolution;
 - tokenizer-exact render budgets;

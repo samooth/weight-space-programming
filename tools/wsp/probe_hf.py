@@ -29,7 +29,7 @@ from .probe import (
 )
 from .util import to_jsonable, utc_now
 
-HF_CAPTURE_KINDS = ("activations", "attention", "logits", "logit_lens")
+HF_CAPTURE_KINDS = ("activations", "attention", "logits", "logit_lens", "behavior")
 DEFAULT_HF_CAPTURE = HF_CAPTURE_KINDS
 DEFAULT_MAX_TOKENS = 64
 MAX_ATTENTION_CAPTURES = 256

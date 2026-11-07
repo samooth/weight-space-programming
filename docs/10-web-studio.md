@@ -383,7 +383,10 @@ Phase 2:
 | M3 | probe panel | activation/attention view linked to selected tensor; behavioral panel |
 | M4 | curriculum mode | prediction/hint workflow and session export |
 
-M1 and M2 are implemented in `wsp-tools` 0.2.0 (Phase 2 server is stdlib-only). M3-M4 have not started.
+M1 and M2 are implemented in `wsp-tools` 0.2.0 (Phase 2 server is stdlib-only). M3 has
+partial engine support (probe P1-P3) and a standalone microscope M1 behavior snapshot
+(`wsp microscope`, 0.4.0); full UI integration in `wsp serve` is still pending. M4 has
+not started.
 
 ## 11. Evaluation questions
 

@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Any, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from . import __version__
 from .diff import diff_bundles
@@ -356,6 +356,224 @@ def cmd_probe_hf(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_microscope_labels(value: Optional[str]) -> Optional[List[str]]:
+    if not value:
+        return None
+    labels = [item.strip() for item in value.split(",") if item.strip()]
+    return labels or None
+
+
+def _short_microscope_label(text: str, limit: int = 60) -> str:
+    cleaned = " ".join(str(text).split())
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: limit - 1] + "…"
+
+
+def _parse_token_id_values(value: str) -> List[int]:
+    try:
+        return [int(piece) for piece in value.replace(",", " ").split()]
+    except ValueError as exc:
+        raise WspError(f"invalid token ids: {value!r}") from exc
+
+
+def _is_hf_model_dir(path: Path) -> bool:
+    return path.is_dir() and (path / "config.json").is_file()
+
+
+def cmd_microscope(args: argparse.Namespace) -> int:
+    from .microscope import (
+        MAX_TOP_K,
+        MAX_VIEWS,
+        build_microscope_data,
+        parse_capture,
+        view_from_probe,
+        write_microscope,
+    )
+
+    path = Path(args.path).expanduser()
+    if not path.exists():
+        raise WspError(f"model path not found: {path}")
+
+    is_hf = _is_hf_model_dir(path)
+    adapter = "hf" if is_hf else "numpy-mlp"
+    captures = parse_capture(args.capture, adapter)
+
+    top_k = int(args.top_k)
+    if top_k < 1 or top_k > MAX_TOP_K:
+        raise WspError(f"top-k must be between 1 and {MAX_TOP_K}")
+    max_capture = int(args.max_capture_elements)
+    if max_capture < 1:
+        raise WspError("max-capture-elements must be positive")
+
+    inputs = list(args.input or [])
+    texts = list(args.text or [])
+    token_specs = list(args.input_ids or [])
+    labels = _parse_microscope_labels(args.labels)
+
+    if is_hf:
+        if inputs:
+            raise WspError("a Hugging Face model directory does not accept --input; use --text or --input-ids")
+        if not texts and not token_specs:
+            raise WspError("microscope on a Hugging Face model needs --text or --input-ids")
+    else:
+        if texts or token_specs:
+            raise WspError("a weight bundle does not accept --text or --input-ids; use --input")
+        if not inputs:
+            raise WspError("microscope on a weight bundle needs at least one --input")
+
+    total_views = len(inputs) + len(texts) + len(token_specs)
+    if total_views > MAX_VIEWS:
+        raise WspError(f"microscope supports at most {MAX_VIEWS} views per page")
+
+    views: List[Dict[str, Any]] = []
+    first_result = None
+
+    if is_hf:
+        from .probe_hf import encode_text, load_hf_model, load_hf_tokenizer, probe_hf_model
+
+        tokenizer = None
+        if texts:
+            tokenizer = load_hf_tokenizer(path)
+        elif labels is None:
+            try:
+                tokenizer = load_hf_tokenizer(path)
+            except WspError:
+                tokenizer = None
+
+        model = load_hf_model(path, device=args.device)
+        ablations = list(args.ablate_head or [])
+        layers = args.layers
+        heads = args.heads
+        max_tokens = int(args.max_tokens)
+        if max_tokens < 1:
+            raise WspError("max-tokens must be positive")
+
+        for index, text in enumerate(texts):
+            input_ids = encode_text(tokenizer, text, max_tokens=max_tokens)
+            result = probe_hf_model(
+                model,
+                input_ids,
+                layers=layers,
+                heads=heads,
+                capture=captures,
+                top_k=top_k,
+                ablations=ablations,
+                max_capture_elements=max_capture,
+                max_tokens=max_tokens,
+                tokenizer=tokenizer,
+                labels=labels,
+            )
+            if first_result is None:
+                first_result = result
+            view = view_from_probe(
+                result,
+                index=len(views),
+                input_kind="text",
+                input_values=result.input,
+                text=text,
+                label=_short_microscope_label(text) or f"text {index + 1}",
+                captures=captures,
+            )
+            views.append(view)
+
+        for index, spec in enumerate(token_specs):
+            ids = _parse_token_id_values(spec)
+            result = probe_hf_model(
+                model,
+                ids,
+                layers=layers,
+                heads=heads,
+                capture=captures,
+                top_k=top_k,
+                ablations=ablations,
+                max_capture_elements=max_capture,
+                max_tokens=max_tokens,
+                tokenizer=tokenizer,
+                labels=labels,
+            )
+            if first_result is None:
+                first_result = result
+            view = view_from_probe(
+                result,
+                index=len(views),
+                input_kind="tokens",
+                input_values=result.input,
+                label=f"tokens {index + 1}",
+                captures=captures,
+            )
+            views.append(view)
+    else:
+        from .probe import parse_input, probe_bundle
+
+        bundle = _load(path, args.unsafe_torch_load)
+        activation = args.activation
+        cache_dir = args.cache_dir
+        use_cache = not bool(args.no_cache)
+        for index, raw_input in enumerate(inputs):
+            parsed = parse_input(raw_input)
+            result = probe_bundle(
+                bundle,
+                parsed,
+                layers=args.layers,
+                capture=captures,
+                activation=activation,
+                top_k=top_k,
+                labels=labels,
+                max_capture_elements=max_capture,
+                cache_dir=cache_dir,
+                use_cache=use_cache,
+            )
+            if first_result is None:
+                first_result = result
+            view = view_from_probe(
+                result,
+                index=len(views),
+                input_kind="vector",
+                input_values=result.input,
+                label=f"input {index + 1}",
+                captures=captures,
+            )
+            views.append(view)
+
+    if first_result is None:  # pragma: no cover - validated above
+        raise WspError("no microscope views were produced")
+
+    title = args.title or f"WSP Microscope — {path.name}"
+    budget: Dict[str, Any] = {
+        "top_k": top_k,
+        "views": len(views),
+        "captures": list(captures),
+        "max_capture_elements": max_capture,
+    }
+    notes: List[str] = []
+    if is_hf:
+        budget["max_tokens"] = int(args.max_tokens)
+        budget["layers"] = args.layers or "all"
+        budget["heads"] = args.heads or "all"
+        notes.append(
+            "Transformer snapshot: each input is probed independently; no KV-cache reuse."
+        )
+    else:
+        budget["activation"] = args.activation
+        notes.append(f"MLP snapshot: activation={args.activation}.")
+
+    data = build_microscope_data(
+        adapter=adapter,
+        fingerprint=first_result.model_fingerprint,
+        architecture=first_result.architecture,
+        views=views,
+        title=title,
+        source=path.name,
+        captures=captures,
+        budget=budget,
+        notes=notes,
+    )
+    output = write_microscope(data, args.out)
+    print(f"wrote {output} ({len(views)} view{'s' if len(views) != 1 else ''})")
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     run_server(
         roots=args.allow_root,
@@ -542,7 +760,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--capture",
         default="activations,attention,logits,logit_lens",
-        help="comma-separated: activations, attention, logits, logit_lens",
+        help="comma-separated: activations, attention, logits, logit_lens, behavior",
     )
     p.add_argument("--top-k", type=int, default=5)
     p.add_argument(
@@ -558,6 +776,65 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.add_argument("--out", help="write output to this path")
     p.set_defaults(func=cmd_probe_hf)
+
+    p = sub.add_parser(
+        "microscope",
+        parents=[loader],
+        help="write a self-contained microscope snapshot from probe results",
+    )
+    p.add_argument("path", help="weight bundle path or Hugging Face model directory")
+    p.add_argument("--out", required=True, help="output HTML path")
+    p.add_argument("--title")
+    p.add_argument(
+        "--capture",
+        default="behavior",
+        help="comma-separated captures: behavior always; plus activations, logits, "
+        "attention, logit_lens depending on adapter",
+    )
+    p.add_argument("--top-k", type=int, default=5, help="top logits to embed")
+    p.add_argument("--labels", help="comma-separated output labels")
+    p.add_argument("--layers", help="comma-separated layer indices")
+    p.add_argument("--heads", help="comma-separated attention head indices")
+    p.add_argument("--max-tokens", type=int, default=64, help="maximum tokens for text inputs")
+    p.add_argument("--max-capture-elements", type=int, default=200_000)
+    p.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
+    p.add_argument(
+        "--activation",
+        choices=["relu", "tanh", "gelu", "sigmoid", "identity"],
+        default="relu",
+    )
+    p.add_argument("--cache-dir", help="probe cache directory (MLP adapter)")
+    p.add_argument("--no-cache", action="store_true", help="disable probe cache (MLP adapter)")
+    p.add_argument(
+        "--input",
+        action="append",
+        default=[],
+        metavar="VECTOR",
+        help="input vector for a weight bundle (repeatable)",
+    )
+    p.add_argument(
+        "--text",
+        action="append",
+        default=[],
+        metavar="TEXT",
+        help="text input for a Hugging Face model (repeatable)",
+    )
+    p.add_argument(
+        "--input-ids",
+        action="append",
+        default=[],
+        dest="input_ids",
+        metavar="IDS",
+        help="comma-separated token ids for a Hugging Face model (repeatable)",
+    )
+    p.add_argument(
+        "--ablate-head",
+        action="append",
+        default=[],
+        metavar="SPEC",
+        help="head:LAYER:HEAD ablation for a Hugging Face model (repeatable)",
+    )
+    p.set_defaults(func=cmd_microscope)
 
     p = sub.add_parser("serve", parents=[loader], help="run a localhost-only WSP workbench server")
     p.add_argument("--host", default="127.0.0.1")

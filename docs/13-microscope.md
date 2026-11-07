@@ -1,7 +1,8 @@
 # Plan: `microscope` — circuito, activaciones y edición contrafactual
 
-Status: **Phase 3/4 proposal (not implemented).** Depende de `probe` (ver
-[`12-probe.md`](12-probe.md)).
+Status: **M1 implemented (0.4.0).** Static, offline, self-contained microscope
+snapshot with behavior panel, input selector and JSON export. Depends on `probe`
+(see [`12-probe.md`](12-probe.md)). M2-M6 remain planned.
 
 ## 1. Objetivo
 
@@ -211,9 +212,9 @@ Controles:
 
 ## 8. Milestones
 
-| Milestone | Entregable | Exit condition |
+| Milestone | Entregable | Exit condition | Status |
 |---|---|---|
-| M1 | Panel de comportamiento | input → top-k logits, entropía y margen |
+| M1 | Panel de comportamiento | input → top-k logits, entropía y margen | **Done** (`wsp microscope`, `tools/wsp/microscope.py`, `tools/wsp/templates/microscope.html`) |
 | M2 | Atención | heatmap por cabeza, downsampling y hover |
 | M3 | Activaciones | serie por capa y logit lens |
 | M4 | Ablación | head/neuron/layer/direction con delta visible |
@@ -252,13 +253,26 @@ GPT-2 pequeño; M5-M6 requieren el explorador actual como base.
 
 ---
 
-## 11. Próximo paso
+## 11. Estado de implementación
 
-Implementar M1 sobre `probe`:
+### M1 — Panel de comportamiento (done, 0.4.0)
 
-1. panel de comportamiento con top-k, entropía y margen;
-2. selector de input;
-3. export JSON de la vista;
-4. un modelo GPT-2 diminuto de prueba.
+Implemented as a static, offline, self-contained HTML snapshot:
 
-Después, M2: atención por cabeza y vinculación con el panel de pesos.
+- `tools/wsp/microscope.py`: `view_from_probe`, `parse_capture`, `build_microscope_data`,
+  `build_microscope_html`, `write_microscope`.
+- `tools/wsp/templates/microscope.html`: CSP-locked page with input selector, model
+  summary, prediction, entropy/margin/logit-norm stats, top-k table with probability bars,
+  `#view=` hash state and JSON export buttons.
+- `wsp microscope PATH --out ...`: auto-detects a Hugging Face model directory
+  (`config.json`) versus a weight bundle; repeated `--input`/`--text`/`--input-ids`;
+  `--capture` defaults to `behavior`; `--top-k`, `--labels`, `--layers`, `--heads`,
+  `--max-tokens`, `--device`, cache flags.
+- `MAX_VIEWS = 16`, `MAX_TOP_K = 50`, `MAX_ATTENTION_CAPTURES` (HF) respected.
+- Tests: `tools/tests/test_microscope.py` (20 tests, including optional tiny GPT-2 and
+  Chromium render).
+
+### Próximo paso
+
+M2: atención por cabeza con heatmap, downsampling y hover, más vinculación con el
+panel de pesos. M3-M6 siguen planificados.
