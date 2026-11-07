@@ -31,6 +31,7 @@ from wsp.report import write_report
 from wsp.stats import bundle_stats
 from wsp.util import parse_indices
 import wsp_tools
+from wsp import __version__ as wsp_version
 
 
 def tiny_bundle() -> TensorBundle:
@@ -205,7 +206,7 @@ class ExploreTests(unittest.TestCase):
         self.assertIn("Demo &lt;WSP&gt;", text)
         payload = embedded_payload(text)
         self.assertEqual(payload["meta"]["title"], "Demo <WSP>")
-        self.assertEqual(payload["meta"]["tool_version"], "0.2.0")
+        self.assertEqual(payload["meta"]["tool_version"], wsp_version)
         self.assertIn("layer1.weight", payload["tensors"])
         self.assertIn('id="weight-canvas"', text)
 

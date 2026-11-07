@@ -14,16 +14,18 @@ claiming that an edit works.
 
 ## Status
 
-- Version: `0.2.0`
+- Version: `0.3.0`
 - Python: `>=3.9`
 - Core dependency: `numpy`
-- Optional: `safetensors`, `torch`
-- Designed for tiny models first (the examples are a 26-parameter MLP). The tools
-  are CPU-only and do not need the 8 GB GPU.
+- Optional: `safetensors`, `torch`, `transformers` (`hf` extra)
+- Designed for tiny models first (the examples are a 26-parameter MLP). The core
+  tools run on CPU; `probe-hf` can use `--device cuda` when available and the
+  model fits.
 
-The CLI covers inspection, rendering, diffing, edits, static reports, and a
-self-contained interactive explorer. Behavioral probes, a benchmark runner, and a
-local streaming server are still planned.
+The CLI covers inspection, rendering, diffing, edits, static reports, a
+self-contained interactive explorer, a NumPy MLP probe, an optional transformer
+probe (attention, logit lens, head ablation), and a localhost-only workbench
+server. A benchmark runner and the microscope are still planned.
 
 Nothing in this repository installs packages automatically. The commands below are
 documentation; run them yourself in an environment you control.
@@ -52,7 +54,11 @@ pip install -e ".[safetensors]"
 # Read .pt/.pth/.bin checkpoints, and bfloat16 safetensors.
 pip install -e ".[torch]"
 
-# Both optional extras.
+# Optional transformer probe (attention, logit lens, head ablation).
+# Installs torch and transformers.
+pip install -e ".[hf]"
+
+# All optional extras.
 pip install -e ".[all]"
 ```
 
@@ -87,6 +93,15 @@ python -m wsp report examples/tiny_mlp.json --out /tmp/tiny_mlp.html
 
 # Interactive, offline weight explorer (single HTML file).
 python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp_explore.html
+
+# Forward pass with activations, logits, behavior and an optional ablation.
+python -m wsp probe examples/tiny_mlp.json --input "1,0,-1" --top-k 2
+python -m wsp probe examples/tiny_mlp.json --input "1,1,1" \
+  --ablate neuron:0:2 --json
+
+# Optional transformer probe over a local Hugging Face model directory.
+python -m wsp probe-hf /path/to/local/model --text "hello" \
+  --layers 0 --heads 0,1 --ablate-head head:0:1 --top-k 5 --json
 
 # Localhost workbench server (Phase 2).
 python -m wsp serve --allow-root ./models --port 7860
@@ -142,6 +157,8 @@ with `weights_only=True`. Do not use it on untrusted files.
 | `graft BASE DONOR` | Copy named tensors from a donor. | `--tensors`, `--out`, `--manifest` |
 | `report PATH` | Self-contained static HTML report. | `--out`, `--title`, `--max-heatmap`, `--top-k` |
 | `explore PATH` | Self-contained interactive HTML explorer; optional edited twin. | `--out`, `--compare`, `--title`, `--top-k`, `--max-elements`, `--histogram-bins`, `--max-svd-elements` |
+| `probe PATH` | NumPy MLP forward pass: activations, logits, behavior and ablations. | `--input`, `--input-file`, `--layers`, `--capture`, `--activation`, `--ablate`, `--direction`, `--top-k`, `--json`, `--no-cache` |
+| `probe-hf DIR` | Optional transformer probe: attention, logit lens and head ablation. | `--text`, `--input-ids`, `--layers`, `--heads`, `--capture`, `--ablate-head`, `--device`, `--json` |
 | `serve` | Localhost-only workbench server with lazy tensor slicing and edits. | `--allow-root`, `--host`, `--port`, `--output-root`, `--max-request-size` |
 | `fingerprint PATH` | Print the deterministic bundle hash. | none |
 
@@ -335,8 +352,14 @@ explorer payload and HTML, and the LLM adapter dispatch.
 - **No behavioral evaluation.** The tools cannot tell you whether a model still works.
 - **No training.** WSP edits here are structured weight transformations, not gradient
   descent.
-- **No activation or attention access.** Sycophancy-style findings that require
-  attention inspection are out of scope for v0.1.
+- **The NumPy probe is an MLP adapter.** `wsp probe` runs forward passes for
+  sequential MLPs; it does not infer arbitrary architectures.
+- **The transformer probe is optional and narrow.** `wsp probe-hf` requires
+  `torch` and `transformers`, loads only local model directories, supports causal
+  LMs with standard hidden-state/attention outputs, and runs one input at a time.
+  Attention capture is capped at 256 layer-head maps per request; select fewer
+  layers or heads for larger models. It does not prove causality; head ablation
+  measures an intervention effect.
 - **Approximate token budgets.** Character-based estimates can differ from a real
   tokenizer by a factor of two or more on numeric text.
 - **SVD is capped.** By default, tensors above one million elements skip spectral
@@ -358,13 +381,22 @@ explorer payload and HTML, and the LLM adapter dispatch.
 
 ## Roadmap
 
+Implemented:
+
+- `serve`: localhost-only workbench with lazy tensor slices, edit preview, apply,
+  on-demand explorer generation, validation and SSE sync (Phase 2 of
+  [`../docs/10-web-studio.md`](../docs/10-web-studio.md));
+- `probe` (P1): NumPy MLP forward passes, activations, logits, behavior, simple
+  ablations and cache;
+- `probe-hf` (P2-P3): optional transformer adapter with attention capture, logit
+  lens and head-level ablation (Phase 3 of
+  [`../docs/12-probe.md`](../docs/12-probe.md)).
+
 Planned, not implemented:
 
-- `serve`: localhost-only streaming workbench with lazy tensor slices and edit
-  preview (Phase 2 of [`../docs/10-web-studio.md`](../docs/10-web-studio.md));
-- `probe`: activation and attention probes with cached forward passes;
 - `bench`: WSP-Bench task runner and artifact-complete result records;
-- `microscope`: attention/MLP circuit views and head-level summaries;
+- `microscope`: attention/MLP circuit views and head-level summaries
+  ([plan](../docs/13-microscope.md));
 - `audit`: manifest verification, budget accounting, and reproducibility checks;
 - sharded safetensors and Hugging Face checkpoint resolution;
 - tokenizer-exact render budgets;

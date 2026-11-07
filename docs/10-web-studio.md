@@ -153,10 +153,13 @@ is proven.
 
 ### Phase 3: `probe` integration
 
-- cached forward passes on tiny models;
-- activation and attention heatmaps;
-- behavioral panel next to the weight view;
-- causal tracing and ablation controls;
+- cached NumPy MLP forward passes and optional HF transformer probes on tiny
+  models (P1-P3 engines implemented);
+- activation heatmaps (P1) and attention heatmaps (P2 data available from
+  `wsp probe-hf`);
+- behavioral panel next to the weight view (P1-P3 data available);
+- causal tracing and ablation controls (MLP `neuron`/`layer`/`direction` and
+  transformer `head` ablation in the probe engines; UI controls pending);
 - side-effect battery and verification status.
 
 ### Phase 4: curriculum mode

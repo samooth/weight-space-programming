@@ -2,9 +2,12 @@
 #
 # safetensors: read/write .safetensors checkpoints.
 # torch:       read .pt/.pth/.bin checkpoints and bfloat16 safetensors.
+# transformers: optional transformer probe (attention, logit lens).
 #
 # Install with the extras instead of this file if you use pip:
 #   pip install -e ".[safetensors]"
 #   pip install -e ".[torch]"
+#   pip install -e ".[hf]"
 safetensors>=0.4
 torch>=2.0
+transformers>=4.30

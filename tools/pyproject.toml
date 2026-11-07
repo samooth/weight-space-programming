@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wsp-tools"
-version = "0.2.0"
+version = "0.3.0"
 description = "Practical tools for inspecting, rendering, diffing, and editing neural network weights"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -16,7 +16,8 @@ dependencies = ["numpy>=1.23"]
 [project.optional-dependencies]
 safetensors = ["safetensors>=0.4"]
 torch = ["torch>=2.0"]
-all = ["safetensors>=0.4", "torch>=2.0"]
+hf = ["torch>=2.0", "transformers>=4.30"]
+all = ["safetensors>=0.4", "torch>=2.0", "transformers>=4.30"]
 dev = ["pytest>=7", "ruff>=0.4"]
 
 [project.scripts]

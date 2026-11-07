@@ -14,6 +14,7 @@ from .edit import EditResult, graft, merge, project_out, prune, rank1, save_edit
 from .errors import WspError
 from .explore import write_explore
 from .io import TensorBundle, load_bundle
+from .probe import format_probe_text, parse_input, probe_bundle
 from .render import render_bundle
 from .report import write_report
 from .serve import run_server
@@ -276,6 +277,85 @@ def cmd_explore(args: argparse.Namespace) -> int:
     return 0
 
 
+def _probe_input(args: argparse.Namespace) -> Any:
+    if args.input_file:
+        path = Path(args.input_file).expanduser()
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise WspError(f"input file not found: {path}") from exc
+        except json.JSONDecodeError as exc:
+            raise WspError(f"invalid JSON in {path}: {exc}") from exc
+        if isinstance(raw, dict):
+            for key in ("input", "values", "vector"):
+                if key in raw:
+                    return raw[key]
+            raise WspError(f"{path}: expected one of 'input', 'values', or 'vector'")
+        return raw
+    if args.input is None:
+        raise WspError("--input or --input-file is required for probe")
+    return parse_input(args.input)
+
+
+def cmd_probe(args: argparse.Namespace) -> int:
+    bundle = _load(args.path, args.unsafe_torch_load)
+    labels = (
+        [item.strip() for item in args.labels.split(",") if item.strip()]
+        if args.labels
+        else None
+    )
+    direction = load_vector(args.direction) if args.direction else None
+    result = probe_bundle(
+        bundle,
+        _probe_input(args),
+        layers=args.layers,
+        capture=args.capture,
+        activation=args.activation,
+        top_k=args.top_k,
+        labels=labels,
+        ablations=args.ablate,
+        direction=direction,
+        max_capture_elements=args.max_capture_elements,
+        cache_dir=args.cache_dir,
+        use_cache=not args.no_cache,
+    )
+    if args.json:
+        _output(args, "", result.to_dict())
+    else:
+        _output(args, format_probe_text(result), None)
+    return 0
+
+
+def cmd_probe_hf(args: argparse.Namespace) -> int:
+    # Optional imports stay inside the command so core CLI startup remains NumPy-only.
+    from .probe_hf import encode_text, load_hf_model, load_hf_tokenizer, probe_hf_model
+
+    model = load_hf_model(args.model_dir, device=args.device)
+    tokenizer = None
+    if args.text is not None:
+        tokenizer = load_hf_tokenizer(args.model_dir)
+        input_ids = encode_text(tokenizer, args.text, max_tokens=args.max_tokens)
+    else:
+        input_ids = args.input_ids
+    result = probe_hf_model(
+        model,
+        input_ids,
+        layers=args.layers,
+        heads=args.heads,
+        capture=args.capture,
+        top_k=args.top_k,
+        ablations=args.ablate_head,
+        max_capture_elements=args.max_capture_elements,
+        max_tokens=args.max_tokens,
+        tokenizer=tokenizer,
+    )
+    if args.json:
+        _output(args, "", result.to_dict())
+    else:
+        _output(args, format_probe_text(result), None)
+    return 0
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     run_server(
         roots=args.allow_root,
@@ -416,6 +496,68 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--histogram-bins", type=int, default=64)
     p.add_argument("--max-svd-elements", type=int, default=1_000_000)
     p.set_defaults(func=cmd_explore)
+
+    p = sub.add_parser("probe", parents=[loader], help="run a forward pass and inspect activations/logits")
+    p.add_argument("path")
+    p.add_argument("--input", help="comma-separated numbers or a JSON array")
+    p.add_argument("--input-file", help="JSON file containing an input vector")
+    p.add_argument("--layers", help="comma-separated hidden layer indices to capture")
+    p.add_argument(
+        "--capture",
+        default="activations,logits",
+        help="comma-separated capture kinds: activations, logits, behavior",
+    )
+    p.add_argument(
+        "--activation",
+        choices=["relu", "tanh", "gelu", "sigmoid", "identity"],
+        default="relu",
+    )
+    p.add_argument("--top-k", type=int, default=5)
+    p.add_argument("--labels", help="comma-separated output labels")
+    p.add_argument(
+        "--ablate",
+        action="append",
+        default=[],
+        metavar="SPEC",
+        help="neuron:LAYER:NEURON, layer:LAYER, or direction:LAYER (repeatable)",
+    )
+    p.add_argument("--direction", help="direction vector file for direction ablation")
+    p.add_argument("--max-capture-elements", type=int, default=200_000)
+    p.add_argument("--cache-dir", help="probe cache directory (default: ~/.cache/wsp/probe)")
+    p.add_argument("--no-cache", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write output to this path")
+    p.set_defaults(func=cmd_probe)
+
+    p = sub.add_parser(
+        "probe-hf",
+        help="optional transformer probe: attention, logit lens, head ablation",
+    )
+    p.add_argument("model_dir", help="local Hugging Face model directory")
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--text", help="text to tokenize with the model's tokenizer")
+    source.add_argument("--input-ids", help="comma-separated token ids")
+    p.add_argument("--layers", help="comma-separated transformer layer indices")
+    p.add_argument("--heads", help="comma-separated attention head indices")
+    p.add_argument(
+        "--capture",
+        default="activations,attention,logits,logit_lens",
+        help="comma-separated: activations, attention, logits, logit_lens",
+    )
+    p.add_argument("--top-k", type=int, default=5)
+    p.add_argument(
+        "--ablate-head",
+        action="append",
+        default=[],
+        metavar="SPEC",
+        help="head:LAYER:HEAD; zero one attention head's output projection (repeatable)",
+    )
+    p.add_argument("--max-tokens", type=int, default=64)
+    p.add_argument("--max-capture-elements", type=int, default=200_000)
+    p.add_argument("--device", default="cpu")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write output to this path")
+    p.set_defaults(func=cmd_probe_hf)
 
     p = sub.add_parser("serve", parents=[loader], help="run a localhost-only WSP workbench server")
     p.add_argument("--host", default="127.0.0.1")

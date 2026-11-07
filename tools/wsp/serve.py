@@ -39,6 +39,7 @@ from .edit import (
 from .errors import WspError
 from .explore import build_explore_html
 from .io import TensorBundle, load_bundle, save_bundle
+from .probe import probe_bundle
 from .render import render_bundle
 from .stats import bundle_stats
 from .util import to_jsonable, write_text
@@ -545,6 +546,80 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(
                     HTTPStatus.OK,
                     {"url": f"/files?path=labs/{filename}", "path": str(output_path)},
+                )
+                return
+            if route == "/api/probe-hf":
+                from .probe_hf import encode_text, load_hf_model, load_hf_tokenizer, probe_hf_model
+
+                root = int(body.get("root", 0))
+                relative = _safe_relative(body.get("path") or body.get("model_dir") or "")
+                path = _resolve_model(self.roots, root, relative)
+                if not path.is_dir() or not (path / "config.json").is_file():
+                    raise WspError("probe-hf requires a model directory with config.json")
+                device = str(body.get("device", "cpu"))
+                if device not in {"cpu", "cuda"}:
+                    raise WspError("device must be 'cpu' or 'cuda'")
+                max_tokens = max(1, min(int(body.get("max_tokens", 64)), 256))
+                model = load_hf_model(path, device=device)
+                tokenizer = None
+                if body.get("text") is not None:
+                    tokenizer = load_hf_tokenizer(path)
+                    input_ids = encode_text(tokenizer, str(body["text"]), max_tokens=max_tokens)
+                else:
+                    input_ids = body.get("input_ids")
+                    if input_ids is None:
+                        inputs = body.get("inputs")
+                        input_ids = inputs[0] if isinstance(inputs, list) and inputs else None
+                if input_ids is None:
+                    raise WspError("text or input_ids is required")
+                result = probe_hf_model(
+                    model,
+                    input_ids,
+                    layers=body.get("layers"),
+                    heads=body.get("heads"),
+                    capture=body.get("capture"),
+                    top_k=int(body.get("top_k", 5)),
+                    ablations=body.get("ablate") or body.get("ablations") or [],
+                    max_capture_elements=max(
+                        1, min(int(body.get("max_capture_elements", 200_000)), 1_000_000)
+                    ),
+                    max_tokens=max_tokens,
+                    tokenizer=tokenizer,
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"root": root, "path": relative, "result": result.to_dict()},
+                )
+                return
+            if route == "/api/probe":
+                root = int(body.get("root", 0))
+                relative = _safe_relative(body.get("path", ""))
+                bundle = _load_model(self.roots, root, relative)
+                input_value = body.get("input")
+                if input_value is None:
+                    inputs = body.get("inputs")
+                    if isinstance(inputs, list) and inputs:
+                        input_value = inputs[0]
+                if input_value is None:
+                    raise WspError("input is required")
+                result = probe_bundle(
+                    bundle,
+                    input_value,
+                    layers=body.get("layers"),
+                    capture=body.get("capture"),
+                    activation=str(body.get("activation", "relu")),
+                    top_k=int(body.get("top_k", 5)),
+                    labels=body.get("labels"),
+                    ablations=body.get("ablate") or body.get("ablations") or [],
+                    direction=body.get("direction"),
+                    max_capture_elements=max(
+                        1, min(int(body.get("max_capture_elements", 200_000)), 1_000_000)
+                    ),
+                    use_cache=bool(body.get("cache", True)),
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"root": root, "path": relative, "result": result.to_dict()},
                 )
                 return
             if route == "/api/validate":

@@ -153,6 +153,45 @@ class ServerTests(unittest.TestCase):
         self.assertTrue(Path(applied["out"]).exists())
         self.assertTrue(Path(applied["manifest"]).exists())
 
+    def test_probe(self) -> None:
+        status, probed = self._post(
+            "/api/probe",
+            {
+                "root": 0,
+                "path": "base.json",
+                "input": [1, 0, -1],
+                "top_k": 2,
+                "cache": False,
+            },
+            self.csrf,
+        )
+        self.assertEqual(status, 200)
+        result = probed["result"]
+        self.assertEqual(result["architecture"]["type"], "mlp")
+        self.assertAlmostEqual(result["logits"][0], 0.45, places=5)
+        self.assertAlmostEqual(result["logits"][1], -0.34, places=5)
+
+        status, probed = self._post(
+            "/api/probe",
+            {
+                "root": 0,
+                "path": "base.json",
+                "input": [1, 1, 1],
+                "ablate": ["neuron:0:2"],
+                "cache": False,
+            },
+            self.csrf,
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(probed["result"]["ablations"])
+
+        status, _ = self._post(
+            "/api/probe",
+            {"root": 0, "path": "base.json", "input": [1, 2], "cache": False},
+            self.csrf,
+        )
+        self.assertEqual(status, 400)
+
     def test_explore_and_validate(self) -> None:
         status, explored = self._post(
             "/api/explore",
