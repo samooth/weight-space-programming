@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline' 'self'; script-src 'unsafe-inline' 'self'; img-src data: 'self'; connect-src 'none';">
 <title>Sesión 4 — Tarea sintética | WSP Tutorial</title>
 <link rel="stylesheet" href="../assets/shared.css" />
 <link rel="stylesheet" href="../assets/tutorial.css" />
@@ -73,6 +74,28 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_task.npz
           <a class="btn btn-ghost btn-sm" href="../labs/tiny_mlp_compare.html" target="_blank" rel="noopener">Abrir laboratorio</a>
         </div>
         <iframe loading="lazy" src="../labs/tiny_mlp_task.html" title="Explorador tarea"></iframe>
+      </div>
+      <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
+    </div>
+
+    <div class="step-card" data-step="s4-step3">
+      <div class="step-head">
+        <div class="step-num">3</div>
+        <h3>Probe: forward pass y comportamiento</h3>
+        <div class="step-status">pendiente</div>
+      </div>
+      <p>Ejecuta un forward pass sobre <code>tiny_mlp</code> y observa logits, entropía y margen.</p>
+      <div class="command-block">
+        <button class="copy-btn">Copiar</button>
+        <pre>python -m wsp probe examples/tiny_mlp.json --input "1,0,-1" --top-k 2 --json
+python -m wsp microscope examples/tiny_mlp.json --input "1,0,-1" --input "1,1,1" --out /tmp/tiny_mlp_microscope.html --top-k 2 --capture behavior,logits</pre>
+      </div>
+      <div class="lab-frame">
+        <div class="lab-bar">
+          <h4>microscopio</h4>
+          <a class="btn btn-ghost btn-sm" href="../labs/tiny_mlp_microscope.html" target="_blank" rel="noopener">Abrir laboratorio</a>
+        </div>
+        <iframe loading="lazy" src="../labs/tiny_mlp_microscope.html" title="Microscopio"></iframe>
       </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>

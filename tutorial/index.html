@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline' 'self'; script-src 'unsafe-inline' 'self'; img-src data: 'self'; connect-src 'none';">
 <title>Tutorial WSP — Hub</title>
 <meta name="description" content="Tutorial interactivo de Weight-Space Programming: leer, comparar y editar pesos." />
 <link rel="stylesheet" href="assets/shared.css" />
@@ -43,7 +44,7 @@
     <div class="hero-stats reveal delay-3">
       <div class="stat"><div class="num" data-count="4">0</div><div class="lab">Sesiones planificadas</div></div>
       <div class="stat"><div class="num" data-count="2">0</div><div class="lab">Sesiones interactivas listas</div></div>
-      <div class="stat"><div class="num" data-count="9">0</div><div class="lab">Laboratorios embebidos</div></div>
+      <div class="stat"><div class="num" data-count="10">0</div><div class="lab">Laboratorios embebidos</div></div>
       <div class="stat"><div class="num" data-count="0">0</div><div class="lab">GPU requeridas</div></div>
     </div>
   </div>
@@ -146,6 +147,12 @@
         <h3>tarea sintética</h3>
         <p>Gemelo creado con rank1.</p>
         <a class="btn btn-ghost btn-sm" href="labs/tiny_mlp_task.html" target="_blank" rel="noopener">Abrir</a>
+      </div>
+      <div class="card reveal delay-2">
+        <div class="icon">🔬</div>
+        <h3>microscopio</h3>
+        <p>Panel de comportamiento y atención.</p>
+        <a class="btn btn-ghost btn-sm" href="labs/tiny_mlp_microscope.html" target="_blank" rel="noopener">Abrir</a>
       </div>
     </div>
   </div>

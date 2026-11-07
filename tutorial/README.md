@@ -27,7 +27,7 @@ bash tutorial/regenerate_labs.sh
 ```
 
 - [Hub interactivo](index.html)
-- [Laboratorios](labs/)
+- [Laboratorios](labs/) (incluye `tiny_mlp_microscope.html`)
 - [Plan web](PLAN.md)
 
 ## Cómo usar este tutorial

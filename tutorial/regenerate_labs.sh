@@ -6,6 +6,8 @@ cd "$(dirname "$0")/../tools"
 python -m wsp explore examples/tiny_mlp.json --out ../tutorial/labs/tiny_mlp_explore.html --title "Laboratorio: tiny_mlp"
 python -m wsp explore examples/tiny_mlp.json --compare examples/tiny_mlp_edited.json --out ../tutorial/labs/tiny_mlp_compare.html --title "Laboratorio: base vs editado"
 
+python -m wsp microscope examples/tiny_mlp.json --input "1,0,-1" --input "1,1,1" --out ../tutorial/labs/tiny_mlp_microscope.html --title "Laboratorio: microscopio" --top-k 2 --capture "behavior,logits"
+
 python -m wsp edit examples/tiny_mlp.json --op scale --tensor layer1.weight --indices 0 --factor 0.0 --out /tmp/tiny_mlp_zeroed_row.npz >/dev/null
 python -m wsp explore examples/tiny_mlp.json --compare /tmp/tiny_mlp_zeroed_row.npz --out ../tutorial/labs/tiny_mlp_zeroed_row.html --title "Laboratorio: fila anulada"
 
