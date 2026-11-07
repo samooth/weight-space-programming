@@ -218,7 +218,7 @@
   // --- progressive unlocking ---
   (function(){
     const p = loadProgress();
-    const s1required = ['s1-step1','s1-step2','s1-step3','s1-step4'];
+    const s1required = ['s1-step1','s1-step2','s1-step3'];
     const s1done = s1required.every(k=>p[k]===true);
     const s2 = document.getElementById('session-s2');
     if (s2 && !s1done){ s2.classList.add('locked'); s2.setAttribute('aria-disabled','true'); s2.href = '#'; }
