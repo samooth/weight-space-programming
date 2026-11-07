@@ -14,7 +14,7 @@ claiming that an edit works.
 
 ## Status
 
-- Version: `0.4.1`
+- Version: `0.4.3`
 - Python: `>=3.9`
 - Core dependency: `numpy`
 - Optional: `safetensors`, `torch`, `transformers` (`hf` extra)

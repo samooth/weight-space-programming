@@ -1,6 +1,6 @@
 # Plan: `microscope` — circuito, activaciones y edición contrafactual
 
-Status: **M1-M4 implemented (0.4.1).** Static, offline, self-contained microscope
+Status: **M1-M5 implemented (0.4.2).** Static, offline, self-contained microscope
 snapshot with behavior panel, input selector and JSON export. Depends on `probe`
 (see [`12-probe.md`](12-probe.md)). M2-M6 remain planned.
 
@@ -220,7 +220,7 @@ Controles:
 | M4 | Ablación | head/neuron/layer/direction con delta visible | **Done** (0.4.1): ablation delta table |
 | M3 | Activaciones | serie por capa y logit lens |
 | M4 | Ablación | head/neuron/layer/direction con delta visible |
-| M5 | Vinculación | click en cabeza resalta pesos y viceversa |
+| M5 | Vinculación | click en cabeza resalta pesos y viceversa | **Done (0.4.2)**: nominal tensor-name linking in the weights panel |
 | M6 | Export | vista JSON/HTML con fingerprint y presupuesto |
 
 M1-M2 pueden implementarse sobre `probe_hf_model`; M3-M4 sobre el adaptador NumPy y
@@ -281,8 +281,20 @@ Implemented as a static, offline, self-contained HTML snapshot:
 - Logit lens: per-layer top-k table (HF).
 - Ablations: delta norm, max |delta|, prediction-changed table.
 
+### M5 — Vinculación (done, 0.4.2)
+
+Nominal tensor-name linking inside the snapshot:
+
+- `ProbeResult` layer payloads now include `tensors` (weight/bias names for MLP;
+  `named_parameters()` names for HF).
+- `view_from_probe` embeds `layers` in each view result.
+- Weights panel lists per-layer tensor names; the layer of the selected attention
+  head is highlighted, and clicking a tensor name selects an attention head of
+  that layer (bidirectional nominal link).
+- Full value-level linking with the weight explorer remains a future integration
+  with `wsp explore`/`wsp serve`.
+
 ### Próximo paso
 
-M5: vinculación con el explorador de pesos (click en cabeza resalta pesos). M6
-(export) ya cubierto por los botones JSON. M5 requiere integración con `wsp explore`
-o `wsp serve`.
+M6 (export) already covered by the JSON buttons. Further work: value-level
+weight linking via `wsp serve`, sharded checkpoints, tokenizer-exact budgets.

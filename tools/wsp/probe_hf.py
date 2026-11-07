@@ -562,6 +562,7 @@ def probe_hf_model(
                 "module": type(module).__name__ if module is not None else "unknown",
                 "hidden_dim": int(hidden_states[index + 1].shape[-1]),
                 "heads": n_heads,
+                "tensors": [name for name, _ in (module.named_parameters() if module is not None else [])],
                 "parameters": int(sum(p.numel() for p in module.parameters()))
                 if module is not None
                 else None,

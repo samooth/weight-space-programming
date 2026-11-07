@@ -500,6 +500,11 @@
       <div class="panel-section" id="logit-lens-body"></div>
     </section>
 
+    <section class="panel" id="weights-panel" hidden>
+      <div class="panel-head"><h2>Weights</h2></div>
+      <div class="panel-section" id="weights-body"></div>
+    </section>
+
     <section class="panel ablations" id="ablations-panel" hidden>
       <div class="panel-head"><h2>Ablations</h2></div>
       <div class="panel-section" id="ablations-body"></div>
@@ -851,6 +856,7 @@
     renderActivations(view);
     renderLogitLens(view);
     renderAblations(view);
+    renderWeights(view);
     renderNotes(view);
     renderFooter();
     writeHash();
@@ -925,8 +931,8 @@
     ATTENTION_STATE.selected = Number(select.value) || 0;
 
     const averageCheckbox = $("attention-average");
-    averageCheckbox.onchange = () => { ATTENTION_STATE.average = averageCheckbox.checked; drawAttention(); };
-    select.onchange = () => { ATTENTION_STATE.selected = Number(select.value) || 0; drawAttention(); };
+    averageCheckbox.onchange = () => { ATTENTION_STATE.average = averageCheckbox.checked; drawAttention(); renderWeights(currentView()); };
+    select.onchange = () => { ATTENTION_STATE.selected = Number(select.value) || 0; drawAttention(); renderWeights(currentView()); };
     drawAttention();
   }
 
@@ -1076,6 +1082,91 @@
     });
     table.appendChild(body);
     host.appendChild(table);
+  }
+
+  function renderWeights(view) {
+    const panel = $("weights-panel");
+    const result = view && view.result ? view.result : {};
+    const layers = Array.isArray(result.layers) ? result.layers : [];
+    if (!layers.length) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const host = $("weights-body");
+    clear(host);
+    const selectedLayer = ATTENTION_STATE.entries.length
+      ? (ATTENTION_STATE.entries[ATTENTION_STATE.selected] || {}).layer
+      : null;
+    layers.forEach((layer) => {
+      const heading = document.createElement("h3");
+      heading.textContent = "layer " + (layer.index !== undefined ? layer.index : "");
+      if (selectedLayer !== null && Number(layer.index) === Number(selectedLayer)) {
+        heading.style.color = "var(--accent)";
+      }
+      host.appendChild(heading);
+      const list = document.createElement("ul");
+      list.style.margin = "0.25rem 0 0.6rem";
+      list.style.paddingLeft = "1.1rem";
+      list.style.color = "var(--muted)";
+      list.style.fontSize = "0.72rem";
+      const tensors = Array.isArray(layer.tensors) ? layer.tensors : (layer.weight ? [layer.weight, layer.bias].filter(Boolean) : []);
+      tensors.forEach((name) => {
+        const item = document.createElement("li");
+        item.style.fontFamily = "var(--mono)";
+        item.textContent = name;
+        if (selectedLayer !== null && Number(layer.index) === Number(selectedLayer)) {
+          item.style.color = "var(--accent)";
+          item.style.fontWeight = "650";
+        }
+        item.style.cursor = "pointer";
+        item.addEventListener("click", () => {
+          const entryIndex = ATTENTION_STATE.entries.findIndex((entry) => Number(entry.layer) === Number(layer.index));
+          if (entryIndex >= 0) {
+            ATTENTION_STATE.selected = entryIndex;
+            const select = $("attention-head");
+            if (select) select.value = String(entryIndex);
+            drawAttention();
+            renderWeights(currentView());
+          }
+        });
+        list.appendChild(item);
+      });
+      if (!tensors.length) {
+        const item = document.createElement("li");
+        item.textContent = "no tensor names";
+        list.appendChild(item);
+      }
+      host.appendChild(list);
+      const matrixPayload = layer.weight_matrix;
+      if (matrixPayload && Array.isArray(matrixPayload.shape) && matrixPayload.shape.length === 2 && Array.isArray(matrixPayload.values)) {
+        const canvas = document.createElement("canvas");
+        const rows = Number(matrixPayload.shape[0]);
+        const cols = Number(matrixPayload.shape[1]);
+        const maxDim = 96;
+        const scale = Math.min(1, maxDim / Math.max(rows, cols));
+        canvas.width = Math.max(1, Math.round(cols * scale));
+        canvas.height = Math.max(1, Math.round(rows * scale));
+        canvas.style.border = "1px solid var(--line)";
+        canvas.style.borderRadius = "6px";
+        canvas.style.margin = "0.35rem 0 0.7rem";
+        canvas.style.imageRendering = "pixelated";
+        const ctx = canvas.getContext("2d");
+        const values = matrixPayload.values;
+        let minV = Infinity, maxV = -Infinity;
+        values.forEach((v) => { const n = Number(v); if (Number.isFinite(n)) { minV = Math.min(minV, n); maxV = Math.max(maxV, n); } });
+        if (!Number.isFinite(minV)) { minV = -1; maxV = 1; }
+        const range = (maxV - minV) || 1;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const idx = r * cols + c;
+            const v = Number(values[idx]);
+            const norm = Number.isFinite(v) ? (v - minV) / range : 0.5;
+            const lightness = 96 - 60 * norm;
+            ctx.fillStyle = "hsl(210, 55%, " + lightness + "%)";
+            ctx.fillRect(c * scale, r * scale, scale + 0.5, scale + 0.5);
+          }
+        }
+        host.appendChild(canvas);
+      }
+    });
   }
 
   function exportView() {

@@ -74,6 +74,7 @@ def view_from_probe(
         "result": {
             "model_fingerprint": data["model_fingerprint"],
             "architecture": data["architecture"],
+            "layers": data["layers"],
             "input": data["input"],
             "behavior": data["behavior"],
             "cache": _cache_summary(result),

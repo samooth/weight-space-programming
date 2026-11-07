@@ -719,11 +719,13 @@ def probe_bundle(
                 "name": layer.name,
                 "weight": layer.weight_name,
                 "bias": layer.bias_name,
+                "tensors": [name for name in (layer.weight_name, layer.bias_name) if name],
                 "shape": [int(value) for value in layer.weight.shape],
                 "input_dim": layer.input_dim,
                 "output_dim": layer.output_dim,
                 "activation": activation if index < len(model_layers) - 1 else "linear",
                 "parameters": int(layer.weight.size + layer.bias.size),
+                "weight_matrix": _array_payload(layer.weight, 4096),
             }
         )
 
