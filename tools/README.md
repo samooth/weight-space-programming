@@ -14,7 +14,7 @@ claiming that an edit works.
 
 ## Status
 
-- Version: `0.4.0`
+- Version: `0.4.1`
 - Python: `>=3.9`
 - Core dependency: `numpy`
 - Optional: `safetensors`, `torch`, `transformers` (`hf` extra)
@@ -397,8 +397,8 @@ Implemented:
 - `probe-hf` (P2-P3): optional transformer adapter with attention capture, logit
   lens and head-level ablation (Phase 3 of
   [`../docs/12-probe.md`](../docs/12-probe.md));
-- `microscope` (M1): self-contained behavior snapshot with input selector, top-k
-  logits, entropy, margin and JSON export
+- `microscope` (M1-M4): self-contained snapshot with behavior panel, attention
+  heatmaps, activation/logit-lens tables and ablation deltas
   ([plan](../docs/13-microscope.md)).
 
 Planned, not implemented:

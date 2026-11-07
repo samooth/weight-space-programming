@@ -1,6 +1,6 @@
 # Plan: `microscope` — circuito, activaciones y edición contrafactual
 
-Status: **M1 implemented (0.4.0).** Static, offline, self-contained microscope
+Status: **M1-M4 implemented (0.4.1).** Static, offline, self-contained microscope
 snapshot with behavior panel, input selector and JSON export. Depends on `probe`
 (see [`12-probe.md`](12-probe.md)). M2-M6 remain planned.
 
@@ -214,8 +214,10 @@ Controles:
 
 | Milestone | Entregable | Exit condition | Status |
 |---|---|---|
-| M1 | Panel de comportamiento | input → top-k logits, entropía y margen | **Done** (`wsp microscope`, `tools/wsp/microscope.py`, `tools/wsp/templates/microscope.html`) |
-| M2 | Atención | heatmap por cabeza, downsampling y hover |
+| M1 | Panel de comportamiento | input → top-k logits, entropía y margen | **Done** (0.4.0) |
+| M2 | Atención | heatmap por cabeza, downsampling y hover | **Done** (0.4.1): canvas heatmap, head selector, average toggle, hover tooltip |
+| M3 | Activaciones | serie por capa y logit lens | **Done** (0.4.1): per-layer activation stats table, logit lens table |
+| M4 | Ablación | head/neuron/layer/direction con delta visible | **Done** (0.4.1): ablation delta table |
 | M3 | Activaciones | serie por capa y logit lens |
 | M4 | Ablación | head/neuron/layer/direction con delta visible |
 | M5 | Vinculación | click en cabeza resalta pesos y viceversa |
@@ -269,10 +271,18 @@ Implemented as a static, offline, self-contained HTML snapshot:
   `--capture` defaults to `behavior`; `--top-k`, `--labels`, `--layers`, `--heads`,
   `--max-tokens`, `--device`, cache flags.
 - `MAX_VIEWS = 16`, `MAX_TOP_K = 50`, `MAX_ATTENTION_CAPTURES` (HF) respected.
-- Tests: `tools/tests/test_microscope.py` (20 tests, including optional tiny GPT-2 and
-  Chromium render).
+- Tests: `tools/tests/test_microscope.py`.
+
+### M2-M4 — Atención, activaciones y ablaciones (done, 0.4.1)
+
+- Attention: canvas heatmap per head, head selector, average-all toggle, hover tooltip
+  with q/k/weight, shape and downsample notice, row-sum/entropy stats.
+- Activations: per-layer pre/post summary table (mean, std, norm).
+- Logit lens: per-layer top-k table (HF).
+- Ablations: delta norm, max |delta|, prediction-changed table.
 
 ### Próximo paso
 
-M2: atención por cabeza con heatmap, downsampling y hover, más vinculación con el
-panel de pesos. M3-M6 siguen planificados.
+M5: vinculación con el explorador de pesos (click en cabeza resalta pesos). M6
+(export) ya cubierto por los botones JSON. M5 requiere integración con `wsp explore`
+o `wsp serve`.

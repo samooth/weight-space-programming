@@ -335,6 +335,57 @@
     color: #6f4d10;
     font-size: 0.73rem;
   }
+  .attention, .activations, .ablations { overflow: hidden; }
+  .panel-section { padding: 0.55rem 0.85rem 0.9rem; }
+  .attention-controls { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; padding: 0.55rem 0.85rem 0; }
+  .attention-controls select, .attention-controls button {
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--ink);
+    padding: 0.3rem 0.5rem;
+    font-size: 0.73rem;
+  }
+  .heatmap-wrap { position: relative; padding: 0.55rem 0.85rem 0.9rem; }
+  .heatmap-canvas {
+    display: block;
+    max-width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fbfcfc;
+    image-rendering: pixelated;
+  }
+  .heatmap-tooltip {
+    position: absolute;
+    pointer-events: none;
+    z-index: 30;
+    padding: 0.32rem 0.45rem;
+    border: 1px solid rgba(24, 35, 44, 0.18);
+    border-radius: 7px;
+    background: rgba(24, 35, 44, 0.92);
+    color: #fff;
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    line-height: 1.35;
+    box-shadow: 0 7px 20px rgba(24, 35, 44, 0.25);
+    display: none;
+  }
+  .heatmap-legend {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0 0.85rem 0.7rem;
+    color: var(--muted);
+    font-size: 0.68rem;
+  }
+  .heatmap-bar { width: 120px; height: 8px; border-radius: 999px; border: 1px solid var(--line); background: linear-gradient(90deg, #f4f7f8, #0f766e); }
+  .attention-stats { padding: 0 0.85rem 0.7rem; color: var(--muted); font-size: 0.72rem; }
+  .subtable { width: 100%; border-collapse: collapse; font-size: 0.72rem; margin-top: 0.4rem; }
+  .subtable th { padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--line-strong); color: var(--faint); font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.035em; text-align: left; white-space: nowrap; }
+  .subtable td { padding: 0.32rem 0.4rem; border-bottom: 1px solid #eef2f4; vertical-align: middle; }
+  .subtable tr:last-child td { border-bottom: 0; }
+  .subtable .num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+  .empty-inline { padding: 0.6rem 0.85rem; color: var(--muted); font-size: 0.78rem; }
   footer {
     width: min(1440px, 100%);
     margin: 0 auto;
@@ -412,8 +463,46 @@
       <div class="stat-grid" id="behavior-stats"></div>
       <div class="topk" id="topk"></div>
       <div class="note-warning">
-        M1 behavior panel: top-k logits, entropy and margin. Attention, activations and interventions are not part of this snapshot.
+        Snapshot panels appear only when their data is captured. Attention, activations, logit lens and ablations are opt-in via --capture.
       </div>
+    </section>
+
+    <section class="panel attention" id="attention-panel" hidden>
+      <div class="panel-head">
+        <h2>Attention</h2>
+        <div class="actions">
+          <select id="attention-head" aria-label="Attention head"></select>
+        </div>
+      </div>
+      <div class="attention-controls">
+        <label><input type="checkbox" id="attention-average"> Average all captured heads</label>
+      </div>
+      <div class="heatmap-wrap">
+        <canvas id="attention-canvas" class="heatmap-canvas" width="320" height="320"></canvas>
+        <div id="attention-tooltip" class="heatmap-tooltip"></div>
+      </div>
+      <div class="heatmap-legend">
+        <span>0</span>
+        <div class="heatmap-bar"></div>
+        <span>max</span>
+        <span id="attention-shape"></span>
+      </div>
+      <div class="attention-stats" id="attention-stats"></div>
+    </section>
+
+    <section class="panel activations" id="activations-panel" hidden>
+      <div class="panel-head"><h2>Activations</h2></div>
+      <div class="panel-section" id="activations-body"></div>
+    </section>
+
+    <section class="panel" id="logit-lens-panel" hidden>
+      <div class="panel-head"><h2>Logit lens</h2></div>
+      <div class="panel-section" id="logit-lens-body"></div>
+    </section>
+
+    <section class="panel ablations" id="ablations-panel" hidden>
+      <div class="panel-head"><h2>Ablations</h2></div>
+      <div class="panel-section" id="ablations-body"></div>
     </section>
 
     <section class="panel notes" aria-label="Notes">
@@ -440,6 +529,7 @@
   const MODEL = DATA.model || {};
   const ARCH = MODEL.architecture || {};
   const STATE = { index: 0 };
+  const ATTENTION_STATE = { entries: [], selected: 0, average: false };
   const $ = (id) => document.getElementById(id);
 
   function el(tag, className, text) {
@@ -732,6 +822,21 @@
     $("footer-meta").textContent = parts.join(" · ");
   }
 
+  function summarizeArray(values) {
+    const numbers = (values || []).map(Number).filter(Number.isFinite);
+    if (!numbers.length) return { mean: NaN, std: NaN, norm: NaN, min: NaN, max: NaN };
+    const mean = numbers.reduce((a, b) => a + b, 0) / numbers.length;
+    const variance = numbers.reduce((a, b) => a + (b - mean) * (b - mean), 0) / numbers.length;
+    const norm = Math.sqrt(numbers.reduce((a, b) => a + b * b, 0));
+    return { mean, std: Math.sqrt(variance), norm, min: Math.min(...numbers), max: Math.max(...numbers) };
+  }
+
+  function cell(text) {
+    const td = document.createElement("td");
+    td.textContent = String(text);
+    return td;
+  }
+
   function renderAll() {
     const view = currentView();
     if (!view) return;
@@ -742,9 +847,235 @@
     renderPrediction(view);
     renderStats(view);
     renderTopK(view);
+    renderAttention(view);
+    renderActivations(view);
+    renderLogitLens(view);
+    renderAblations(view);
     renderNotes(view);
     renderFooter();
     writeHash();
+  }
+
+  function attentionEntries(view) {
+    const result = view && view.result ? view.result : {};
+    return Array.isArray(result.attention) ? result.attention : [];
+  }
+
+  function attentionMatrix(entry) {
+    if (!entry) return null;
+    const shape = Array.isArray(entry.shape) ? entry.shape : (Array.isArray(entry.original_shape) ? entry.original_shape : null);
+    if (!shape || shape.length !== 2) return null;
+    const rows = Number(shape[0]);
+    const cols = Number(shape[1]);
+    if (!Number.isFinite(rows) || !Number.isFinite(cols) || rows <= 0 || cols <= 0) return null;
+    const values = Array.isArray(entry.values) ? entry.values : [];
+    const matrix = [];
+    for (let r = 0; r < rows; r++) {
+      const row = [];
+      for (let c = 0; c < cols; c++) {
+        const index = r * cols + c;
+        row.push(Number(values[index]));
+      }
+      matrix.push(row);
+    }
+    return { rows, cols, matrix, entry };
+  }
+
+  function averageAttentionMatrix(entries) {
+    if (!entries.length) return null;
+    const first = attentionMatrix(entries[0]);
+    if (!first) return null;
+    const rows = first.rows;
+    const cols = first.cols;
+    const matrix = [];
+    for (let r = 0; r < rows; r++) {
+      const row = [];
+      for (let c = 0; c < cols; c++) row.push(0);
+      matrix.push(row);
+    }
+    let count = 0;
+    entries.forEach((entry) => {
+      const item = attentionMatrix(entry);
+      if (!item || item.rows !== rows || item.cols !== cols) return;
+      count += 1;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) matrix[r][c] += item.matrix[r][c];
+    });
+    if (count === 0) return null;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) matrix[r][c] /= count;
+    return { rows, cols, matrix, entry: entries[0] };
+  }
+
+  function renderAttention(view) {
+    const panel = $("attention-panel");
+    const entries = attentionEntries(view);
+    if (!entries.length) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const select = $("attention-head");
+    const previous = select.value;
+    clear(select);
+    entries.forEach((entry, index) => {
+      const option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = "L" + entry.layer + " H" + entry.head;
+      select.appendChild(option);
+    });
+    if (previous && Number(previous) < entries.length) select.value = previous;
+    else select.value = "0";
+    ATTENTION_STATE.entries = entries;
+    ATTENTION_STATE.selected = Number(select.value) || 0;
+
+    const averageCheckbox = $("attention-average");
+    averageCheckbox.onchange = () => { ATTENTION_STATE.average = averageCheckbox.checked; drawAttention(); };
+    select.onchange = () => { ATTENTION_STATE.selected = Number(select.value) || 0; drawAttention(); };
+    drawAttention();
+  }
+
+  function drawAttention() {
+    const entries = ATTENTION_STATE.entries;
+    const canvas = $("attention-canvas");
+    const tooltip = $("attention-tooltip");
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    tooltip.style.display = "none";
+
+    let current = null;
+    if (ATTENTION_STATE.average) current = averageAttentionMatrix(entries);
+    else current = attentionMatrix(entries[ATTENTION_STATE.selected]);
+    if (!current) {
+      $("attention-stats").textContent = "No attention matrix available.";
+      $("attention-shape").textContent = "";
+      return;
+    }
+    const { rows, cols, matrix, entry } = current;
+    const cellW = canvas.width / cols;
+    const cellH = canvas.height / rows;
+    let maxValue = 1e-12;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) maxValue = Math.max(maxValue, matrix[r][c]);
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const value = matrix[r][c];
+        const intensity = Math.max(0, Math.min(1, value / maxValue));
+        const lightness = 96 - 52 * intensity;
+        ctx.fillStyle = "hsl(168, 55%, " + lightness + "%)";
+        ctx.fillRect(c * cellW, r * cellH, cellW + 0.5, cellH + 0.5);
+      }
+    }
+    ctx.strokeStyle = "rgba(24, 35, 44, 0.08)";
+    ctx.lineWidth = 1;
+    for (let r = 0; r <= rows; r++) { ctx.beginPath(); ctx.moveTo(0, r * cellH); ctx.lineTo(canvas.width, r * cellH); ctx.stroke(); }
+    for (let c = 0; c <= cols; c++) { ctx.beginPath(); ctx.moveTo(c * cellW, 0); ctx.lineTo(c * cellW, canvas.height); ctx.stroke(); }
+
+    $("attention-shape").textContent = "shape " + rows + " x " + cols + (entry.downsampled ? " (downsampled)" : "");
+    $("attention-stats").textContent = "entropy " + fmt(entry.entropy) + " . row sums " + (entry.row_sums || []).map((v) => fmt(v, 3)).join(", ");
+
+    canvas.onmousemove = (event) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      const col = Math.floor((x * scaleX) / cellW);
+      const row = Math.floor((y * scaleY) / cellH);
+      if (row < 0 || col < 0 || row >= rows || col >= cols) { tooltip.style.display = "none"; return; }
+      tooltip.style.display = "block";
+      tooltip.style.left = (x + 12) + "px";
+      tooltip.style.top = (y + 12) + "px";
+      tooltip.textContent = "q=" + row + " k=" + col + " w=" + fmt(matrix[row][col], 6);
+    };
+    canvas.onmouseleave = () => { tooltip.style.display = "none"; };
+  }
+
+  function renderActivations(view) {
+    const panel = $("activations-panel");
+    const result = view && view.result ? view.result : {};
+    const activations = Array.isArray(result.activations) ? result.activations : [];
+    if (!activations.length) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const host = $("activations-body");
+    clear(host);
+    const table = document.createElement("table");
+    table.className = "subtable";
+    const head = document.createElement("tr");
+    ["layer", "pre mean", "pre std", "post mean", "post std", "post norm"].forEach((label) => {
+      const th = document.createElement("th"); th.textContent = label; head.appendChild(th);
+    });
+    const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+    const body = document.createElement("tbody");
+    activations.forEach((item) => {
+      const pre = item.pre_activation && Array.isArray(item.pre_activation.values) ? item.pre_activation.values : [];
+      const post = item.post_activation && Array.isArray(item.post_activation.values) ? item.post_activation.values : [];
+      const preStats = summarizeArray(pre);
+      const postStats = summarizeArray(post);
+      const row = document.createElement("tr");
+      row.appendChild(cell(String(item.layer)));
+      row.appendChild(cell(fmt(preStats.mean)));
+      row.appendChild(cell(fmt(preStats.std)));
+      row.appendChild(cell(fmt(postStats.mean)));
+      row.appendChild(cell(fmt(postStats.std)));
+      row.appendChild(cell(fmt(postStats.norm)));
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+    host.appendChild(table);
+  }
+
+  function renderLogitLens(view) {
+    const panel = $("logit-lens-panel");
+    const result = view && view.result ? view.result : {};
+    const items = Array.isArray(result.logit_lens) ? result.logit_lens : [];
+    if (!items.length) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const host = $("logit-lens-body");
+    clear(host);
+    items.forEach((item) => {
+      const heading = document.createElement("h3");
+      heading.textContent = "layer " + item.layer;
+      host.appendChild(heading);
+      const table = document.createElement("table");
+      table.className = "subtable";
+      const head = document.createElement("tr");
+      ["#", "label", "index", "logit"].forEach((label) => { const th = document.createElement("th"); th.textContent = label; head.appendChild(th); });
+      const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+      const body = document.createElement("tbody");
+      const topK = Array.isArray(item.top_k) ? item.top_k : [];
+      topK.forEach((entry, index) => {
+        const row = document.createElement("tr");
+        row.appendChild(cell(index + 1));
+        row.appendChild(cell(entry.label !== undefined ? entry.label : "n/a"));
+        row.appendChild(cell(entry.index));
+        row.appendChild(cell(fmt(entry.logit)));
+        body.appendChild(row);
+      });
+      table.appendChild(body);
+      host.appendChild(table);
+    });
+  }
+
+  function renderAblations(view) {
+    const panel = $("ablations-panel");
+    const result = view && view.result ? view.result : {};
+    const items = Array.isArray(result.ablations) ? result.ablations : [];
+    if (!items.length) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const host = $("ablations-body");
+    clear(host);
+    const table = document.createElement("table");
+    table.className = "subtable";
+    const head = document.createElement("tr");
+    ["spec", "delta norm", "max |delta|", "prediction changed"].forEach((label) => { const th = document.createElement("th"); th.textContent = label; head.appendChild(th); });
+    const thead = document.createElement("thead"); thead.appendChild(head); table.appendChild(thead);
+    const body = document.createElement("tbody");
+    items.forEach((item) => {
+      const row = document.createElement("tr");
+      row.appendChild(cell(item.spec));
+      row.appendChild(cell(fmt(item.delta_norm)));
+      row.appendChild(cell(fmt(item.max_abs_delta)));
+      row.appendChild(cell(item.prediction_changed ? "yes" : "no"));
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+    host.appendChild(table);
   }
 
   function exportView() {
