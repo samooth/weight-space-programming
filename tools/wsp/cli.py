@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 from . import __version__
+from .audit import audit_bundle, format_audit_text
 from .diff import diff_bundles
 from .edit import EditResult, graft, merge, project_out, prune, rank1, save_edit, scale
 from .errors import WspError
@@ -574,6 +575,33 @@ def cmd_microscope(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_audit(args: argparse.Namespace) -> int:
+    bundle = _load(args.path, args.unsafe_torch_load)
+    manifest = None
+    if args.manifest:
+        from pathlib import Path as _Path
+        import json as _json
+
+        manifest_path = _Path(args.manifest).expanduser()
+        try:
+            manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise WspError(f"manifest not found: {manifest_path}") from exc
+        except _json.JSONDecodeError as exc:
+            raise WspError(f"invalid JSON in {manifest_path}: {exc}") from exc
+    report = audit_bundle(
+        bundle,
+        manifest=manifest,
+        max_parameters=args.max_parameters,
+        max_bytes=args.max_bytes,
+    )
+    if args.json:
+        _output(args, "", report)
+    else:
+        _output(args, format_audit_text(report), None)
+    return 0 if report["status"] == "pass" else 1
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     run_server(
         roots=args.allow_root,
@@ -835,6 +863,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="head:LAYER:HEAD ablation for a Hugging Face model (repeatable)",
     )
     p.set_defaults(func=cmd_microscope)
+
+    p = sub.add_parser("audit", parents=[loader], help="verify a bundle's manifest, budgets and reproducibility")
+    p.add_argument("path")
+    p.add_argument("--manifest", help="manifest JSON to verify against")
+    p.add_argument("--max-parameters", type=int, help="maximum allowed total parameters")
+    p.add_argument("--max-bytes", type=int, help="maximum allowed total bytes")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write output to this path")
+    p.set_defaults(func=cmd_audit)
 
     p = sub.add_parser("serve", parents=[loader], help="run a localhost-only WSP workbench server")
     p.add_argument("--host", default="127.0.0.1")
