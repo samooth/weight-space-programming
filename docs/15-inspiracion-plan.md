@@ -1,6 +1,6 @@
 # Plan: cerrar brechas frente a WSP (Sparks / demo)
 
-Estado: **H1-H6 implementados** (v0.6.0). Inspiración: [blog](https://rikiyat.github.io/blog/weight-space-programming/),
+Estado: **H1-H9 implementados** (v0.7.0). Inspiración: [blog](https://rikiyat.github.io/blog/weight-space-programming/),
 [checkpoint editado](https://huggingface.co/RikiyaT/Qwen3.5-0.8B-weight-space-programming) y
 [demo A/B](https://huggingface.co/spaces/ML-Intern-lab/weight-space-programming-demo).
 
@@ -81,6 +81,31 @@ Lecciones trasladables:
 - Endpoint `/api/compare/stream` que emite chunks SSE de ambos modelos en paralelo.
 - Reutilizar `/api/microscope` para generar el snapshot A/B y devolver la URL.
 - Criterio: `/api/microscope` con `compare` genera la vista dual.
+
+### H7 — J-space MLP (`wsp probe --capture jacobian`) · 1 día
+
+Derivación analítica de `J = ∂logits/∂input` mediante la regla de la cadena, con
+derivadas de activación (relu/tanh/sigmoid/gelu/identity). Serializa matriz
+completa, valores singulares, norma de Frobenius, número de condición, rango
+efectivo, sensibilidad por entrada y Jacobianas acumuladas por capa. El cálculo
+cuenta como un forward pass adicional y respeta `--max-passes`. Verificado
+contra diferencias finitas (~1e-12).
+
+### H8 — Panel J en `microscope` · 1 día
+
+Heatmap de `J` (verde positivo/rojo negativo), espectro, sensibilidad de entrada,
+normas por capa y, en modo A/B, `ΔJ` Frobenius y similitud coseno entre las
+linealizaciones locales de base y editado.
+
+### H9 — `wsp jspace` · 1 día
+
+Direcciones de máxima sensibilidad (vectores singulares derechos de `J`,
+equivalentes a autovectores de `JᵀJ`) y predicción de primer orden `J·δx`.
+Salida explícitamente marcada como aproximación local y efecto de intervención.
+
+Adaptación del kit J-Space: se adoptan los ítems 1, 2, 5, 7 y 9 del documento
+`jacobian_debug_tools_es.md`; se descartan los que requieren entrenamiento
+(3), optimización pesada (6, 8) o stacks externos (10).
 
 ## 4. Priorización
 

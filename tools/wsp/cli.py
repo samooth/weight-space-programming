@@ -669,6 +669,50 @@ def cmd_microscope(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_jspace(args: argparse.Namespace) -> int:
+    from .jspace import jacobian_dot, suggest_directions
+
+    bundle = _load(args.path, args.unsafe_torch_load)
+    labels = (
+        [item.strip() for item in args.labels.split(",") if item.strip()]
+        if args.labels
+        else None
+    )
+    result = probe_bundle(
+        bundle,
+        _probe_input(args),
+        capture="behavior,jacobian",
+        activation=args.activation,
+        top_k=int(args.top_k),
+        labels=labels,
+        max_passes=args.max_passes,
+        use_cache=False,
+    ).to_dict()
+    if args.delta:
+        try:
+            delta = [float(item) for item in args.delta.split(",") if item.strip()]
+        except ValueError as exc:
+            raise WspError("--delta must be comma-separated numbers") from exc
+        payload = jacobian_dot(result, delta)
+    else:
+        payload = suggest_directions(result, top_k=int(args.suggest))
+    if args.json:
+        _output(args, "", payload)
+    else:
+        lines = [f"jspace: {payload['tool']} · {payload.get('shape', payload.get('delta'))}"]
+        if "directions" in payload:
+            for item in payload["directions"]:
+                lines.append(
+                    f"  {item['rank']}: singular={item['singular_value']:.6g} "
+                    f"direction={['%.4g' % v for v in item['direction']]}"
+                )
+        else:
+            lines.append(f"  predicted logit delta={payload['predicted_logit_delta']}")
+        lines.append(f"  {payload.get('warning', payload.get('note', ''))}")
+        _output(args, "\n".join(lines), None)
+    return 0
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
     from .mcp import serve_stdio
 
@@ -896,7 +940,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--capture",
         default="activations,logits",
-        help="comma-separated capture kinds: activations, logits, behavior",
+        help="comma-separated capture kinds: activations, logits, behavior, jacobian",
     )
     p.add_argument(
         "--activation",
@@ -972,7 +1016,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--capture",
         default="behavior",
         help="comma-separated captures: behavior always; plus activations, logits, "
-        "attention, logit_lens depending on adapter",
+        "jacobian (MLP) or attention, logit_lens (HF)",
     )
     p.add_argument("--top-k", type=int, default=5, help="top logits to embed")
     p.add_argument("--labels", help="comma-separated output labels")
@@ -1026,6 +1070,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="direction:LAYER:MODULE:VECTOR[:STRENGTH] ablation (repeatable)",
     )
     p.set_defaults(func=cmd_microscope)
+
+    p = sub.add_parser("jspace", parents=[loader], help="local Jacobian sensitivity analysis")
+    p.add_argument("path")
+    p.add_argument("--input", help="comma-separated numbers or a JSON array")
+    p.add_argument("--input-file", help="JSON file containing an input vector")
+    p.add_argument("--top-k", type=int, default=5)
+    p.add_argument("--labels", help="comma-separated output labels")
+    p.add_argument(
+        "--activation",
+        choices=["relu", "tanh", "gelu", "sigmoid", "identity"],
+        default="relu",
+    )
+    p.add_argument("--max-passes", type=int, help="maximum number of forward passes")
+    p.add_argument("--suggest", type=int, default=3, help="number of sensitivity directions")
+    p.add_argument("--delta", help="comma-separated perturbation; report J·delta instead")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write output to this path")
+    p.set_defaults(func=cmd_jspace)
 
     p = sub.add_parser("mcp", help="run a stdio MCP server exposing WSP tools")
     p.add_argument(

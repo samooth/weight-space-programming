@@ -14,7 +14,7 @@ claiming that an edit works.
 
 ## Status
 
-- Version: `0.6.0`
+- Version: `0.7.0`
 - Python: `>=3.9`
 - Core dependency: `numpy`
 - Optional: `safetensors`, `torch`, `transformers` (`hf` extra)
@@ -167,6 +167,7 @@ with `weights_only=True`. Do not use it on untrusted files.
 | `microscope PATH` | Self-contained behavior snapshot or A/B comparison: input selector, top-k, entropy, margin, JSON export. | `--out`, `--input`, `--compare`, `--text`, `--input-ids`, `--capture`, `--top-k`, `--labels`, `--layers`, `--heads`, `--max-tokens`, `--max-passes`, `--device` |
 | `serve` | Localhost-only workbench server with lazy tensor slicing and edits. | `--allow-root`, `--host`, `--port`, `--output-root`, `--max-request-size` |
 | `audit PATH` | Verify a bundle against a manifest, budget limits or a published tensor-hash manifest. | `--manifest`, `--against`, `--max-parameters`, `--max-bytes`, `--json`, `--out` |
+| `jspace PATH` | Local Jacobian analysis: sensitivity directions and J·δx. | `--input`, `--suggest`, `--delta`, `--max-passes`, `--json`, `--out` |
 | `bench` | Run the WSP-Bench scripted baseline suite. | `--tasks`, `--reveal-hidden`, `--json`, `--out` |
 | `mcp` | Run a stdio MCP server exposing the WSP tools. | `--allow-root`, `--read-only`, `--allow-any` |
 | `fingerprint PATH` | Print the deterministic bundle hash. | none |

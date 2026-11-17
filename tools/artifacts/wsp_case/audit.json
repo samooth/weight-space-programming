@@ -1,8 +1,8 @@
 {
   "status": "pass",
   "tool": "wsp-audit",
-  "version": "0.6.0",
-  "created_utc": "2026-11-17T17:41:07+00:00",
+  "version": "0.7.0",
+  "created_utc": "2026-11-17T18:14:40+00:00",
   "summary": {
     "expected_tensors": 4,
     "actual_tensors": 4,

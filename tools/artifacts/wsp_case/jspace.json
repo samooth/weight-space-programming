@@ -1,0 +1,67 @@
+{
+  "tool": "wsp-jspace",
+  "version": "0.7.0",
+  "status": "not_run",
+  "method": "top right-singular vectors of J (eigenvectors of J\u1d40J)",
+  "shape": [
+    2,
+    3
+  ],
+  "directions": [
+    {
+      "rank": 1,
+      "singular_value": 2.3184045680364607,
+      "direction": [
+        0.9704949564954318,
+        -0.10783277740736347,
+        0.21566555481472693
+      ],
+      "predicted_logit_delta_per_unit": [
+        2.3184045680364607,
+        0.0
+      ],
+      "largest_components": [
+        {
+          "index": 0,
+          "value": 0.9704949564954318
+        },
+        {
+          "index": 2,
+          "value": 0.21566555481472693
+        },
+        {
+          "index": 1,
+          "value": -0.10783277740736347
+        }
+      ]
+    },
+    {
+      "rank": 2,
+      "singular_value": 0.0,
+      "direction": [
+        0.10783277740736345,
+        0.9940989912990864,
+        0.011802017401827288
+      ],
+      "predicted_logit_delta_per_unit": [
+        -2.64238785481751e-17,
+        0.0
+      ],
+      "largest_components": [
+        {
+          "index": 1,
+          "value": 0.9940989912990864
+        },
+        {
+          "index": 0,
+          "value": 0.10783277740736345
+        },
+        {
+          "index": 2,
+          "value": 0.011802017401827288
+        }
+      ]
+    }
+  ],
+  "warning": "Local first-order approximation; edit with --ablate and verify behavior."
+}

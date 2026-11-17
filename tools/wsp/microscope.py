@@ -92,6 +92,9 @@ def view_from_probe(
         view["result"]["attention"] = data["attention"]
     if "logit_lens" in capture_set:
         view["result"]["logit_lens"] = data["logit_lens"]
+    if "jacobian" in capture_set:
+        view["result"]["jacobian"] = data["jacobian"]
+        view["result"]["jacobians"] = data["jacobians"]
     return to_jsonable(view)
 
 
@@ -110,7 +113,7 @@ def parse_capture(value: Any, adapter: str) -> List[str]:
         raise WspError("no capture kinds selected")
 
     if adapter == "numpy-mlp":
-        allowed = {"activations", "logits", "behavior"}
+        allowed = {"activations", "logits", "behavior", "jacobian"}
     elif adapter == "hf":
         allowed = {"activations", "attention", "logits", "logit_lens", "behavior"}
     else:

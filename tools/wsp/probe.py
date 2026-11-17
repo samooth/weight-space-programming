@@ -30,7 +30,7 @@ from .util import to_jsonable, utc_now, write_json
 
 DEFAULT_ACTIVATION = "relu"
 ACTIVATIONS = ("relu", "tanh", "gelu", "sigmoid", "identity")
-CAPTURE_KINDS = ("activations", "logits", "behavior")
+CAPTURE_KINDS = ("activations", "logits", "behavior", "jacobian")
 DEFAULT_CAPTURE = ("activations", "logits")
 DEFAULT_TOP_K = 5
 DEFAULT_MAX_CAPTURE_ELEMENTS = 200_000
@@ -126,6 +126,8 @@ class ProbeResult:
     ablations: List[Dict[str, Any]] = field(default_factory=list)
     attention: List[Dict[str, Any]] = field(default_factory=list)
     logit_lens: List[Dict[str, Any]] = field(default_factory=list)
+    jacobian: Dict[str, Any] = field(default_factory=dict)
+    jacobians: List[Dict[str, Any]] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
     cache: Dict[str, Any] = field(default_factory=dict)
     budget_used: Dict[str, Any] = field(default_factory=dict)
@@ -144,6 +146,8 @@ class ProbeResult:
                 "activations": self.activations,
                 "attention": self.attention,
                 "logit_lens": self.logit_lens,
+                "jacobian": self.jacobian,
+                "jacobians": self.jacobians,
                 "logits": self.logits,
                 "probabilities": self.probabilities,
                 "behavior": self.behavior,
@@ -474,6 +478,64 @@ def _activate(values: np.ndarray, activation: str) -> np.ndarray:
     raise WspError(f"unknown activation {activation!r}; choose from {', '.join(ACTIVATIONS)}")
 
 
+def _activation_derivative(values: np.ndarray, activation: str) -> np.ndarray:
+    """First derivative of the activation at the given pre-activation values."""
+
+    if activation == "relu":
+        return (values > 0.0).astype(np.float64)
+    if activation == "tanh":
+        return 1.0 - np.tanh(values) ** 2
+    if activation == "sigmoid":
+        sigmoid = 1.0 / (1.0 + np.exp(-values))
+        return sigmoid * (1.0 - sigmoid)
+    if activation == "gelu":
+        # Derivative of the tanh approximation used by _activate.
+        c = np.sqrt(2.0 / np.pi)
+        inner = c * (values + 0.044715 * values**3)
+        t = np.tanh(inner)
+        d_inner = c * (1.0 + 3.0 * 0.044715 * values**2)
+        return 0.5 * (1.0 + t) + 0.5 * values * (1.0 - t**2) * d_inner
+    if activation == "identity":
+        return np.ones_like(values, dtype=np.float64)
+    raise WspError(f"unknown activation {activation!r}; choose from {', '.join(ACTIVATIONS)}")
+
+
+def _matrix_payload(
+    matrix: np.ndarray,
+    max_elements: int,
+    top_k: int,
+    *,
+    label: str = "",
+) -> Dict[str, Any]:
+    """Serializable Jacobian summary: values, spectrum, norms and conditioning."""
+
+    array = np.asarray(matrix, dtype=np.float64)
+    payload = _array_payload(array, int(max_elements))
+    result: Dict[str, Any] = {"label": label, **payload}
+    result["norm_fro"] = float(np.linalg.norm(array))
+    result["max_abs"] = float(np.max(np.abs(array))) if array.size else 0.0
+    result["mean_abs"] = float(np.mean(np.abs(array))) if array.size else 0.0
+
+    singular: List[float] = []
+    if 0 < array.size and max(array.shape) <= 256:
+        try:
+            singular = np.linalg.svd(array, compute_uv=False).tolist()
+        except np.linalg.LinAlgError:
+            singular = []
+    result["singular_values"] = [float(value) for value in singular[: int(top_k)]]
+    if singular:
+        total = float(sum(value for value in singular))
+        positive = float(sum(value for value in singular if value > 1e-12))
+        result["effective_rank"] = float(total**2 / positive**2) if positive > 0 else 0.0
+        result["condition_number"] = float(singular[0] / max(singular[-1], 1e-12))
+        result["stable_rank"] = float(result["norm_fro"] ** 2 / max(singular[0] ** 2, 1e-12))
+    else:
+        result["effective_rank"] = None
+        result["condition_number"] = None
+        result["stable_rank"] = None
+    return to_jsonable(result)
+
+
 def _intervene(values: np.ndarray, layer_index: int, ablation: Ablation) -> np.ndarray:
     if ablation.kind == "neuron":
         result = values.copy()
@@ -723,6 +785,7 @@ def probe_bundle(
 
     selected_layers = parse_layers(layers, max(0, len(model_layers) - 1))
     capture_kinds = parse_capture(capture)
+    needs_jacobian = "jacobian" in capture_kinds
     parsed_ablations = parse_ablations(ablations, model_layers, direction=direction)
 
     cache_dir_path = Path(cache_dir).expanduser() if cache_dir else _default_cache_dir()
@@ -751,7 +814,8 @@ def probe_bundle(
             cached["cache"] = dict(cache_info, hit=True)
             return ProbeResult(**{key: value for key, value in cached.items() if key in ProbeResult.__dataclass_fields__})
 
-    budget.consume(passes=1 + len(parsed_ablations), tokens=int(input_vector.size) * (1 + len(parsed_ablations)))
+    total_passes = 1 + len(parsed_ablations) + (1 if needs_jacobian else 0)
+    budget.consume(passes=total_passes, tokens=int(input_vector.size) * total_passes)
     logits, captures = _forward(
         model_layers,
         input_vector,
@@ -802,6 +866,37 @@ def probe_bundle(
                 }
             )
 
+    jacobian_payload: Dict[str, Any] = {}
+    jacobians_payload: List[Dict[str, Any]] = []
+    if needs_jacobian:
+        _, all_captures = _forward(
+            model_layers,
+            input_vector,
+            activation,
+            capture_layers=list(range(max(0, len(model_layers) - 1))),
+        )
+        pre_by_layer = {int(item["layer"]): item["pre_activation"] for item in all_captures}
+        jac = np.eye(model_layers[0].input_dim, dtype=np.float64)
+        for layer_index, layer in enumerate(model_layers):
+            local = np.asarray(layer.weight, dtype=np.float64)
+            if layer_index > 0:
+                # D_{i-1} = diag(f'(z_{i-1})) multiplies W_i from the right.
+                derivative = _activation_derivative(pre_by_layer[layer_index - 1], activation)
+                local = local * derivative[None, :]
+            jac = local @ jac
+            jacobians_payload.append(
+                _matrix_payload(jac, int(max_capture_elements), int(top_k), label=layer.name)
+            )
+        jacobian_payload = {
+            "input_dim": int(model_layers[0].input_dim),
+            "output_dim": int(model_layers[-1].output_dim),
+            "chain": len(model_layers),
+            "input_sensitivity": _array_payload(
+                np.abs(jac).sum(axis=0), int(max_capture_elements)
+            ),
+            **_matrix_payload(jac, int(max_capture_elements), int(top_k), label="full"),
+        }
+
     behavior = _behavior(logits, int(top_k), labels)
     ablation_payload: List[Dict[str, Any]] = []
     for ablation in parsed_ablations:
@@ -838,6 +933,8 @@ def probe_bundle(
         input=[float(value) for value in input_vector],
         layers=layer_payload,
         activations=activation_payload,
+        jacobian=jacobian_payload,
+        jacobians=jacobians_payload,
         logits=[float(value) for value in logits],
         probabilities=[float(value) for value in _softmax(logits)],
         behavior=behavior,

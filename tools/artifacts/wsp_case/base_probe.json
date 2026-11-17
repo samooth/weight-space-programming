@@ -1,6 +1,6 @@
 {
   "tool": "wsp-probe",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "created_utc": "2026-11-17T17:29:10+00:00",
   "model_fingerprint": "sha256:7b239b039456ac3066279bc188ca002527c3c29c1528262c3d8dcbfe7f6a3ac0",
   "architecture": {
@@ -97,6 +97,8 @@
   "activations": [],
   "attention": [],
   "logit_lens": [],
+  "jacobian": {},
+  "jacobians": [],
   "logits": [
     0.4999999329447746,
     0.5

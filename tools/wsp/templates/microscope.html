@@ -335,6 +335,16 @@
     color: #6f4d10;
     font-size: 0.73rem;
   }
+  .jacobian-panel { overflow: hidden; }
+  .jac-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.8rem; }
+  .jac-canvas { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfc; image-rendering: pixelated; }
+  .jac-bars { margin: 0.4rem 0 0.8rem; }
+  .jac-bar-row { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr) 4.5rem; gap: 0.4rem; align-items: center; padding: 0.14rem 0; font-size: 0.7rem; }
+  .jac-bar-track { height: 0.5rem; border-radius: 999px; background: #edf2f4; overflow: hidden; }
+  .jac-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--blue)); }
+  .jac-metric { font-family: var(--mono); text-align: right; color: var(--ink); }
+  .jac-note { color: var(--muted); font-size: 0.72rem; margin-top: 0.5rem; }
+  @media (max-width: 720px) { .jac-grid { grid-template-columns: 1fr; } }
   .comparison-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
   .comparison-side { padding: 0.6rem 0.7rem; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfc; }
   .comparison-side.edited { border-color: #9bd4cb; background: #f6fbfa; }
@@ -480,6 +490,11 @@
     <section class="panel" id="comparison-panel" hidden>
       <div class="panel-head"><h2>A/B comparison</h2></div>
       <div class="panel-section" id="comparison-body"></div>
+    </section>
+
+    <section class="panel jacobian-panel" id="jacobian-panel" hidden>
+      <div class="panel-head"><h2>Jacobian space</h2></div>
+      <div class="panel-section" id="jacobian-body"></div>
     </section>
 
     <section class="panel attention" id="attention-panel" hidden>
@@ -869,6 +884,7 @@
     renderPrediction(view);
     renderStats(view);
     renderTopK(view);
+    renderJacobian(view);
     renderComparison(view);
     renderAttention(view);
     renderActivations(view);
@@ -1230,11 +1246,139 @@
       grid.appendChild(box);
     });
     host.appendChild(grid);
+    const left = jacobianMatrix(VIEWS.find((item) => item.id === pair.base));
+    const right = jacobianMatrix(VIEWS.find((item) => item.id === pair.edited));
+    if (left && right && left.rows === right.rows && left.cols === right.cols) {
+      let sumSq = 0; let dot = 0; let leftSq = 0; let rightSq = 0;
+      for (let i = 0; i < left.values.length; i++) {
+        const a = left.values[i]; const b = right.values[i];
+        const delta = a - b;
+        sumSq += delta * delta;
+        dot += a * b;
+        leftSq += a * a;
+        rightSq += b * b;
+      }
+      const fro = Math.sqrt(sumSq);
+      const cos = dot / Math.max(1e-12, Math.sqrt(leftSq * rightSq));
+      const deltaBox = document.createElement("div");
+      deltaBox.className = "comparison-note";
+      deltaBox.style.marginTop = "0.35rem";
+      deltaBox.textContent = "ΔJ Frobenius " + fmt(fro) + " · cosine " + fmt(cos, 6)
+        + " · " + (fro < 1e-9 ? "identical local linearization" : "local linearization changed");
+      host.appendChild(deltaBox);
+    }
     const note = document.createElement("div");
     note.className = "comparison-note";
     note.textContent = "Same input, same sampling settings. Only the weights differ. "
       + "This is an intervention effect, not proof of causation.";
     host.appendChild(note);
+  }
+
+  function drawMatrix(canvas, payload) {
+    const shape = payload && Array.isArray(payload.shape) ? payload.shape : null;
+    const values = payload && Array.isArray(payload.values) ? payload.values : [];
+    if (!shape || shape.length !== 2) return false;
+    const rows = Number(shape[0]); const cols = Number(shape[1]);
+    if (!rows || !cols) return false;
+    const cell = 12;
+    canvas.width = Math.max(1, cols * cell);
+    canvas.height = Math.max(1, rows * cell);
+    const ctx = canvas.getContext("2d");
+    let maxAbs = 1e-12;
+    values.forEach((v) => { maxAbs = Math.max(maxAbs, Math.abs(Number(v))); });
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const v = Number(values[r * cols + c]);
+        const norm = Math.max(-1, Math.min(1, v / maxAbs));
+        const fill = norm >= 0
+          ? "hsl(168, 60%, " + (96 - 50 * Math.abs(norm)) + "%)"
+          : "hsl(355, 60%, " + (96 - 50 * Math.abs(norm)) + "%)";
+        ctx.fillStyle = fill;
+        ctx.fillRect(c * cell, r * cell, cell, cell);
+      }
+    }
+    return true;
+  }
+
+  function jacBars(host, values, maxValue, labels) {
+    clear(host);
+    const max = Math.max(1e-12, maxValue);
+    values.forEach((value, index) => {
+      const row = document.createElement("div");
+      row.className = "jac-bar-row";
+      row.appendChild(el("span", null, labels ? labels[index] : String(index)));
+      const track = document.createElement("div");
+      track.className = "jac-bar-track";
+      const fill = document.createElement("div");
+      fill.className = "jac-bar-fill";
+      fill.style.width = Math.max(0, Math.min(100, 100 * Number(value) / max)) + "%";
+      track.appendChild(fill);
+      row.appendChild(track);
+      row.appendChild(el("span", "jac-metric", fmt(value, 4)));
+      host.appendChild(row);
+    });
+  }
+
+  function renderJacobian(view) {
+    const panel = $("jacobian-panel");
+    const result = view && view.result ? view.result : {};
+    const jac = result.jacobian;
+    if (!jac || !Array.isArray(jac.values)) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const host = $("jacobian-body");
+    clear(host);
+    const grid = document.createElement("div");
+    grid.className = "jac-grid";
+
+    const left = document.createElement("div");
+    const titleA = document.createElement("h3");
+    titleA.textContent = "J = ∂logits / ∂input";
+    left.appendChild(titleA);
+    const canvas = document.createElement("canvas");
+    canvas.className = "jac-canvas";
+    drawMatrix(canvas, jac);
+    left.appendChild(canvas);
+    left.appendChild(el("div", "jac-note", "rows = outputs, columns = inputs; green positive, red negative. "
+      + (jac.sampled ? "Values sampled." : "Full matrix.")));
+    grid.appendChild(left);
+
+    const right = document.createElement("div");
+    const titleB = document.createElement("h3");
+    titleB.textContent = "spectrum & sensitivity";
+    right.appendChild(titleB);
+    right.appendChild(el("div", "jac-note",
+      "Frobenius " + fmt(jac.norm_fro) + " · condition " + fmt(jac.condition_number)
+      + " · effective rank " + fmt(jac.effective_rank)));
+    const svHost = document.createElement("div");
+    svHost.className = "jac-bars";
+    jacBars(svHost, jac.singular_values || [], Math.max(...(jac.singular_values || [1])));
+    right.appendChild(el("div", "jac-note", "singular values"));
+    right.appendChild(svHost);
+    const sens = jac.input_sensitivity || {};
+    const sensHost = document.createElement("div");
+    sensHost.className = "jac-bars";
+    const sensValues = Array.isArray(sens.values) ? sens.values : [];
+    jacBars(sensHost, sensValues, Math.max(...sensValues, 1));
+    right.appendChild(el("div", "jac-note", "input sensitivity (Σ|J|)"));
+    right.appendChild(sensHost);
+    const perLayer = Array.isArray(result.jacobians) ? result.jacobians : [];
+    if (perLayer.length) {
+      const layersHost = document.createElement("div");
+      layersHost.className = "jac-bars";
+      jacBars(layersHost, perLayer.map((item) => item.norm_fro), Math.max(...perLayer.map((item) => item.norm_fro)), perLayer.map((item) => item.label));
+      right.appendChild(el("div", "jac-note", "Jacobian norm by layer"));
+      right.appendChild(layersHost);
+    }
+    grid.appendChild(right);
+    host.appendChild(grid);
+  }
+
+  function jacobianMatrix(view) {
+    const jac = view && view.result ? view.result.jacobian : null;
+    if (!jac || !Array.isArray(jac.values) || !Array.isArray(jac.shape)) return null;
+    const rows = Number(jac.shape[0]); const cols = Number(jac.shape[1]);
+    if (!rows || !cols) return null;
+    return { rows, cols, values: jac.values.map(Number), norm: Number(jac.norm_fro) };
   }
 
   function exportView() {

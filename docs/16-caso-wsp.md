@@ -48,7 +48,8 @@ El script produce:
 - `published.json` + `audit.json` — reconciliación SHA-256 byte-a-byte; solo
   `layer1.weight` aparece como modificado.
 - `base_probe.json` / `edited_probe.json` — conducta con presupuesto explícito.
-- `microscope.html` — vista A/B con el mismo input y las mismas métricas.
+- `microscope.html` — vista A/B con el mismo input, métricas y panel J (ΔJ).
+- `jspace.json` / `jspace_delta.json` — direcciones de máxima sensibilidad y `J·δx`.
 - `bench.json` — baseline con `passes_used` por trial.
 
 ## Límites

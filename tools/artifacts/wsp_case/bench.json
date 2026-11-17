@@ -1,7 +1,7 @@
 {
   "tool": "wsp-bench",
-  "version": "0.6.0",
-  "created_utc": "2026-11-17T17:41:08+00:00",
+  "version": "0.7.0",
+  "created_utc": "2026-11-17T18:14:41+00:00",
   "summary": {
     "tasks": 4,
     "passed": 4,
@@ -42,8 +42,8 @@
         ],
         "changed_tensor": "layer1.weight"
       },
-      "created_utc": "2026-11-17T17:41:08+00:00",
-      "tool_version": "0.6.0",
+      "created_utc": "2026-11-17T18:14:41+00:00",
+      "tool_version": "0.7.0",
       "verification": {
         "status": "scripted_baseline"
       },
@@ -80,8 +80,8 @@
         ],
         "changed_tensor": "layer1.weight"
       },
-      "created_utc": "2026-11-17T17:41:08+00:00",
-      "tool_version": "0.6.0",
+      "created_utc": "2026-11-17T18:14:41+00:00",
+      "tool_version": "0.7.0",
       "verification": {
         "status": "scripted_baseline"
       },
@@ -133,8 +133,8 @@
         "margin": 0.7900000213086606,
         "output_dim": 2
       },
-      "created_utc": "2026-11-17T17:41:08+00:00",
-      "tool_version": "0.6.0",
+      "created_utc": "2026-11-17T18:14:41+00:00",
+      "tool_version": "0.7.0",
       "verification": {
         "status": "scripted_baseline"
       },
@@ -179,8 +179,8 @@
         "margin": 0.9400000235438348,
         "output_dim": 2
       },
-      "created_utc": "2026-11-17T17:41:08+00:00",
-      "tool_version": "0.6.0",
+      "created_utc": "2026-11-17T18:14:41+00:00",
+      "tool_version": "0.7.0",
       "verification": {
         "status": "scripted_baseline"
       },

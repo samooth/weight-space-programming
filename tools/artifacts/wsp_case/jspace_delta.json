@@ -1,0 +1,15 @@
+{
+  "tool": "wsp-jspace",
+  "version": "0.7.0",
+  "delta": [
+    0.1,
+    0.0,
+    0.0
+  ],
+  "predicted_logit_delta": [
+    0.22499999403953552,
+    0.0
+  ],
+  "predicted_norm": 0.22499999403953552,
+  "note": "First-order prediction only; re-run the probe to verify the real delta."
+}
