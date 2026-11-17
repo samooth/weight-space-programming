@@ -75,7 +75,11 @@ python -m wsp inspect examples/tiny_mlp.json</pre>
       </div>
       <div class="hint-ladder">
         <button data-hint="1">Pista 1</button>
+        <button data-hint="2">Pista 2</button>
+        <button data-hint="3">Pista 3</button>
         <div class="hint" data-level="1">El fingerprint es SHA-256 sobre nombres, shapes, dtypes y bytes. Si cambia un solo número, cambia el hash.</div>
+        <div class="hint" data-level="2">Busca la línea <code>fingerprint</code> en la salida de <code>wsp manifest</code>.</div>
+        <div class="hint" data-level="3">Cópiala: empieza por <code>sha256:36408cc3...</code> para el modelo tiny_mlp sin editar.</div>
       </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
@@ -100,6 +104,17 @@ python -m wsp inspect examples/tiny_mlp.json</pre>
       <input id="q1" placeholder="número" />
       <button onclick="wspQuiz('q1',26,'q1fb')">Comprobar</button>
       <div id="q1fb" class="feedback" aria-live="polite"></div>
+    </div>
+
+    <div class="quiz" data-step="s1-pred">
+      <h3 style="margin-bottom:8px">Predicción antes de revelar</h3>
+      <p style="color:var(--muted);font-size:14px;margin-bottom:10px">Si cambias un solo peso de <code>tiny_mlp</code>, ¿cambiará su fingerprint?</p>
+      <input id="pred1" placeholder="sí o no" />
+      <button onclick="wspPrediction('pred1',['si','sí','yes'],'pred1fb','pred1reveal')">Comprobar</button>
+      <div id="pred1fb" class="feedback" aria-live="polite"></div>
+      <div id="pred1reveal" class="card" hidden style="margin-top:12px">
+        <p style="color:var(--muted);font-size:14px">Sí. El fingerprint incluye los bytes de cada tensor: un solo valor modificado cambia el SHA-256. Por eso es una huella útil para verificar, no para medir similitud.</p>
+      </div>
     </div>
 
     <div class="step-card" data-step="s1-guide">
@@ -151,6 +166,15 @@ python -m wsp inspect examples/tiny_mlp.json</pre>
   </div>
 </section>
 <div class="container" style="padding:20px 0"><div class="card" style="max-width:320px"><h3>Puntuación</h3><p style="font-size:28px;font-weight:800;color:var(--accent4)"><span data-score>0</span> pts</p><p style="color:var(--muted);font-size:13px">10 pts por paso, -2 por pista.</p></div></div>
+<div class="container" style="padding:20px 0">
+  <div class="card" style="max-width:520px">
+    <h3>Validación de fingerprint</h3>
+    <p style="color:var(--muted);font-size:14px;margin-bottom:10px">Sube un manifiesto (<code>*.json</code>) generado con <code>wsp manifest</code> para comprobar la huella.</p>
+    <input type="file" id="valfp1" accept="application/json" />
+    <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateFingerprint('valfp1','sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda','valfp1fb')">Validar</button>
+    <div id="valfp1fb" class="feedback" aria-live="polite"></div>
+  </div>
+</div>
 <div class="container" style="padding:20px 0">
   <div class="card" style="max-width:520px">
     <h3>Exportar sesión</h3>

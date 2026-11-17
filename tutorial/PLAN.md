@@ -1,5 +1,10 @@
 # Plan: Tutorial Web Interactivo de WSP (UI/UX excelente)
 
+> Estado: H1-H5 completos. H6 (labs on-demand) implementado mediante
+> `wsp serve` (`/api/tutorial/labs`, `/api/explore`, `/api/microscope`).
+> Las 4 sesiones web tienen pistas de 3 niveles, predicción antes de revelar,
+> validación, export, métricas y checkpoint; cada una tiene fuente Markdown.
+
 ## 1. Objetivo
 
 Convertir las sesiones de texto del tutorial en una **experiencia web interactiva** que:

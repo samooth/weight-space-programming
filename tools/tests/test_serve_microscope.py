@@ -73,6 +73,18 @@ class ServeMicroscopeTests(unittest.TestCase):
         self.assertIn("Behavior", html)
         self.assertIn("wsp-data", html)
 
+    def test_tutorial_labs_endpoint(self) -> None:
+        status, payload = self._post(
+            "/api/tutorial/labs",
+            {"root": 0, "path": "tiny.npz", "input": [1.0, 2.0, 3.0]},
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("/files?path=labs/tutorial_explore_", payload["explore"])
+        self.assertIn("/files?path=labs/tutorial_microscope_", payload["microscope"])
+        for key in ("explore", "microscope"):
+            name = payload[key].split("path=")[1]
+            self.assertTrue((self.root / name).is_file())
+
     def test_microscope_requires_inputs(self) -> None:
         import urllib.error
 

@@ -52,6 +52,14 @@
         <li><strong>Baseline solo-output:</strong> comparar con un edit trivial de salida.</li>
       </ul>
       <div class="deep-only"><p style="color:var(--muted);font-size:13px;margin-top:8px">Modo profundo: si tu edit no se distingue del aleatorio, no tienes evidencia.</p></div>
+      <div class="hint-ladder">
+        <button data-hint="1">Pista 1</button>
+        <button data-hint="2">Pista 2</button>
+        <button data-hint="3">Pista 3</button>
+        <div class="hint" data-level="1">Un control es una comparación que podría fallar si tu hipótesis fuera falsa.</div>
+        <div class="hint" data-level="2">El control aleatorio usa el mismo operador con parámetros sin sentido.</div>
+        <div class="hint" data-level="3">La permutación rompe la estructura espacial; si el efecto desaparece, era artefacto.</div>
+      </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
 
@@ -69,6 +77,14 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz
 </pre>
       </div>
       <div class="deep-only"><p style="color:var(--muted);font-size:13px;margin-top:8px">Modo profundo: el baseline solo-output suele cambiar menos parámetros que el edit estructurado.</p></div>
+      <div class="hint-ladder">
+        <button data-hint="1">Pista 1</button>
+        <button data-hint="2">Pista 2</button>
+        <button data-hint="3">Pista 3</button>
+        <div class="hint" data-level="1">Compara el manifest del baseline con el de <code>project_out</code>.</div>
+        <div class="hint" data-level="2">Mira <code>total_changed_params</code> en ambos.</div>
+        <div class="hint" data-level="3">El baseline debe cambiar solo <code>layer2.bias</code> (2 parámetros).</div>
+      </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
 

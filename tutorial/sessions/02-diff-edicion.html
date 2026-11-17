@@ -74,8 +74,10 @@
       <div class="hint-ladder">
         <button data-hint="1">Pista 1</button>
         <button data-hint="2">Pista 2</button>
+        <button data-hint="3">Pista 3</button>
         <div class="hint" data-level="1">Debes ver 3 parámetros cambiados en un solo tensor.</div>
         <div class="hint" data-level="2">El delta debe tener rango 1 y las columnas todas afectadas.</div>
+        <div class="hint" data-level="3">El tensor editado es <code>layer2.weight</code>. Busca el mayor <code>delta_norm</code>.</div>
       </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
@@ -148,8 +150,12 @@ python -m wsp edit examples/tiny_mlp.json \
 python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_projected.npz</pre>
       </div>
       <div class="hint-ladder">
-        <button data-hint="1">Pista</button>
+        <button data-hint="1">Pista 1</button>
+        <button data-hint="2">Pista 2</button>
+        <button data-hint="3">Pista 3</button>
         <div class="hint" data-level="1">El delta de project_out en eje output debe tener rango 1.</div>
+        <div class="hint" data-level="2">Compara con el baseline: el edit estructurado cambia más parámetros.</div>
+        <div class="hint" data-level="3">Usa <code>wsp diff</code> y mira <code>top_tensors</code>.</div>
       </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>

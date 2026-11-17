@@ -294,6 +294,30 @@
     reader.readAsText(input.files[0]);
   };
 
+  // Prediction-before-reveal: validate a guess, then unlock a hidden panel.
+  window.wspPrediction = function(inputId, expected, feedbackId, revealId){
+    const inp = document.getElementById(inputId);
+    const fb = document.getElementById(feedbackId);
+    const reveal = revealId ? document.getElementById(revealId) : null;
+    if (!inp || !fb) return;
+    const val = inp.value.trim().toLowerCase();
+    const ok = (Array.isArray(expected) ? expected : [expected])
+      .map(x => String(x).toLowerCase()).includes(val);
+    fb.textContent = ok ? 'Correcto. Ya puedes revelar el resultado.' : 'Todavía no. Piensa en el experimento y vuelve a intentar.';
+    fb.className = 'feedback ' + (ok ? 'ok' : 'bad');
+    if (ok && reveal) reveal.hidden = false;
+    if (ok){
+      const step = inp.closest('[data-step]');
+      if (step){
+        const p = loadProgress();
+        p[step.getAttribute('data-step')] = true;
+        saveProgress(p);
+        updateStepUI();
+        updateMetrics();
+      }
+    }
+  };
+
   window.wspQuiz = function(inputId, expected, feedbackId){
     const inp = document.getElementById(inputId);
     const fb = document.getElementById(feedbackId);

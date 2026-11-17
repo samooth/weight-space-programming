@@ -1,3 +1,5 @@
+> Versión interactiva: [sessions/02-diff-edicion.html](sessions/02-diff-edicion.html).
+
 # Segunda sesión: leer la diferencia y editar con precisión
 
 *“El diff no te dice la verdad; te dice dónde mirar.”*

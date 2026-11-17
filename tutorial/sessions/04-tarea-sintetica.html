@@ -53,6 +53,14 @@
 python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_task.npz
 </pre>
       </div>
+      <div class="hint-ladder">
+        <button data-hint="1">Pista 1</button>
+        <button data-hint="2">Pista 2</button>
+        <button data-hint="3">Pista 3</button>
+        <div class="hint" data-level="1">Un rank1 cambia una sola dirección de salida del tensor.</div>
+        <div class="hint" data-level="2">Elige <code>layer2.weight</code> y una dirección de entrada <code>1 0 0 0</code>.</div>
+        <div class="hint" data-level="3">El comando ya usa <code>--strength 0.2</code>; compruébalo con <code>wsp diff</code>.</div>
+      </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
 
@@ -108,9 +116,66 @@ python -m wsp microscope examples/tiny_mlp.json --input "1,0,-1" --input "1,1,1"
       <div id="q4fb" class="feedback" aria-live="polite"></div>
     </div>
 
-    <div class="step-card" data-step="s4-guide">
+    <div class="quiz" data-step="s4-pred">
+      <h3 style="margin-bottom:8px">Predicción antes de revelar</h3>
+      <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Cambiará la predicción del modelo con un rank1 pequeño en <code>layer2.weight</code>?</p>
+      <input id="pred4" placeholder="sí o no" />
+      <button onclick="wspPrediction('pred4',['si','sí','no'],'pred4fb','pred4reveal')">Comprobar</button>
+      <div id="pred4fb" class="feedback" aria-live="polite"></div>
+      <div id="pred4reveal" class="card" hidden style="margin-top:12px">
+        <p style="color:var(--muted);font-size:14px">Aquí la respuesta aceptada es cualquiera: lo importante es que <strong>verifiques</strong> con <code>wsp probe</code> antes y después. Un cambio local en los pesos no implica necesariamente un cambio conductual; sin prueba, el manifiesto sigue en <code>not_run</code>.</p>
+      </div>
+    </div>
+
+    <div class="step-card" data-step="s4-step5">
       <div class="step-head">
         <div class="step-num">5</div>
+        <h3>Audita tu experimento</h3>
+        <div class="step-status">pendiente</div>
+      </div>
+      <p>Verifica la huella, los límites y la coherencia del bundle antes de darlo por bueno.</p>
+      <div class="command-block">
+        <button class="copy-btn">Copiar</button>
+        <pre>python -m wsp audit examples/tiny_mlp.json --max-parameters 100 --json
+python -m wsp audit /tmp/tiny_mlp_task.npz --max-bytes 100000 --json</pre>
+      </div>
+      <div class="hint-ladder">
+        <button data-hint="1">Pista 1</button>
+        <button data-hint="2">Pista 2</button>
+        <button data-hint="3">Pista 3</button>
+        <div class="hint" data-level="1">El comando devuelve <code>status: pass</code> o <code>fail</code> y una lista de <code>issues</code>.</div>
+        <div class="hint" data-level="2">Un <code>fingerprint</code> distinto entre base y gemelo es esperado.</div>
+        <div class="hint" data-level="3">Si hay valores NaN/Inf, el status será <code>fail</code> aunque el diff sea correcto.</div>
+      </div>
+      <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
+    </div>
+
+    <div class="step-card" data-step="s4-step6">
+      <div class="step-head">
+        <div class="step-num">6</div>
+        <h3>Ejecuta el benchmark</h3>
+        <div class="step-status">pendiente</div>
+      </div>
+      <p>La suite integrada comprueba que las herramientas localizan y describen los cambios esperados.</p>
+      <div class="command-block">
+        <button class="copy-btn">Copiar</button>
+        <pre>python -m wsp bench
+python -m wsp bench --json</pre>
+      </div>
+      <div class="hint-ladder">
+        <button data-hint="1">Pista 1</button>
+        <button data-hint="2">Pista 2</button>
+        <button data-hint="3">Pista 3</button>
+        <div class="hint" data-level="1">El baseline es determinista: no necesita agente externo.</div>
+        <div class="hint" data-level="2">Cada trial guarda fingerprints, checks y puntuación.</div>
+        <div class="hint" data-level="3">Los checks ocultos no revelan su valor esperado salvo <code>--reveal-hidden</code>.</div>
+      </div>
+      <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
+    </div>
+
+    <div class="step-card" data-step="s4-guide">
+      <div class="step-head">
+        <div class="step-num">7</div>
         <h3>Guía rápida de interpretación (tarea)</h3>
         <div class="step-status">pendiente</div>
       </div>

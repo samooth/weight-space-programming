@@ -526,6 +526,63 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                 count = _broadcast_event(event, data)
                 self._send_json(HTTPStatus.OK, {"delivered": count})
                 return
+            if route == "/api/tutorial/labs":
+                from .microscope import (
+                    build_microscope_data,
+                    build_microscope_html,
+                    view_from_probe,
+                )
+
+                root = int(body.get("root", 0))
+                relative = _safe_relative(body.get("path", ""))
+                bundle = _load_model(self.roots, root, relative)
+                input_value = body.get("input")
+                if input_value is None:
+                    raise WspError("input is required for the tutorial lab")
+                top_k = int(body.get("top_k", 5))
+                probe_result = probe_bundle(
+                    bundle,
+                    input_value,
+                    capture=["behavior", "logits"],
+                    top_k=top_k,
+                    use_cache=False,
+                )
+                view = view_from_probe(
+                    probe_result,
+                    index=0,
+                    input_kind="vector",
+                    input_values=probe_result.input,
+                    label="tutorial input",
+                    captures=["behavior", "logits"],
+                )
+                microscope_data = build_microscope_data(
+                    adapter="numpy-mlp",
+                    fingerprint=probe_result.model_fingerprint,
+                    architecture=probe_result.architecture,
+                    views=[view],
+                    title=f"Laboratorio: {relative}",
+                    source=relative,
+                    captures=["behavior", "logits"],
+                    budget={"top_k": top_k, "views": 1, "captures": ["behavior", "logits"]},
+                    notes=["Generated on demand by wsp serve."],
+                )
+                explore_html = build_explore_html(bundle, title=body.get("title"), top_k=body.get("top_k", 32))
+                microscope_html = build_microscope_html(microscope_data)
+                labs_dir = self.output_root / "labs"
+                labs_dir.mkdir(parents=True, exist_ok=True)
+                token = uuid.uuid4().hex
+                explore_name = f"tutorial_explore_{token}.html"
+                microscope_name = f"tutorial_microscope_{token}.html"
+                (labs_dir / explore_name).write_text(explore_html, encoding="utf-8")
+                (labs_dir / microscope_name).write_text(microscope_html, encoding="utf-8")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "explore": f"/files?path=labs/{explore_name}",
+                        "microscope": f"/files?path=labs/{microscope_name}",
+                    },
+                )
+                return
             if route == "/api/explore":
                 root = int(body.get("root", 0))
                 relative = _safe_relative(body.get("path", ""))

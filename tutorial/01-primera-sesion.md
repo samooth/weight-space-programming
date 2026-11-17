@@ -2,6 +2,12 @@
 
 *“Antes de mover un peso, aprende a mirarlo.”*
 
+Versión interactiva: [sessions/01-iniciacion.html](sessions/01-iniciacion.html).
+
+> Herramientas nuevas disponibles al terminar esta sesión: `wsp probe` (forward pass),
+> `wsp microscope` (panel de comportamiento), `wsp audit` (verificación) y
+> `wsp bench` (baseline reproducible). Se introducen en las sesiones 3 y 4.
+
 Bienvenidos. Hoy no vamos a entrenar modelos ni a lanzar GPUs. Vamos a hacer algo más raro y más fundamental: **mirar directamente los números que forman una red neuronal** y aprender a leerlos como un texto.
 
 Este laboratorio es un rito de paso. El objetivo no es ser rápido. Es ser **preciso, humilde y verificable**.
