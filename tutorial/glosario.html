@@ -54,12 +54,25 @@
   .term:empty{display:none}
   .empty{padding:30px;text-align:center;color:var(--muted)}
   footer{max-width:1180px;margin:0 auto;padding:0 18px 40px;color:var(--faint);font-size:.72rem}
+  .segmented button{min-height:38px}
+  .term h2{font-size:1.05rem;overflow-wrap:anywhere}
+  .term .field span{overflow-wrap:anywhere}
+
   @media(max-width:640px){
-    .head-inner{align-items:flex-start}
-    .controls{width:100%}
-    input[type=search]{flex:1 1 100%}
-    .grid{grid-template-columns:1fr}
-    .intro{padding:14px}
+    header{padding:12px 14px}
+    .head-inner{align-items:flex-start;gap:10px}
+    .brand{font-size:.95rem}
+    .controls{width:100%;gap:8px}
+    .segmented button{padding:7px 11px;font-size:.74rem}
+    input[type=search]{flex:1 1 100%;min-height:42px}
+    main{padding:16px 14px 40px}
+    .grid{grid-template-columns:1fr;gap:12px}
+    .intro{padding:14px;margin-bottom:14px}
+    .intro h1{font-size:1.1rem}
+    .term{padding:14px}
+  }
+  @media(max-width:360px){
+    .segmented button{padding:6px 8px;font-size:.7rem}
   }
   @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
   @media print{

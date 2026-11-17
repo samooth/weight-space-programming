@@ -74,11 +74,25 @@
     });
   }, {threshold:0.12});
   document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+  // Reveal elements already in view immediately so the first paint is never blank.
+  function revealInView(){
+    document.querySelectorAll('.reveal:not(.visible)').forEach((el)=>{
+      const r = el.getBoundingClientRect();
+      if (r.top < window.innerHeight * 0.95 && r.bottom > 0) el.classList.add('visible');
+    });
+  }
+  revealInView();
+  window.addEventListener('scroll', revealInView, {passive:true});
 
   // --- counters ---
   function animateCount(el){
     const target = parseInt(el.getAttribute('data-count'),10);
     if (isNaN(target)) return;
+    // On small screens (or reduced motion) show the final value immediately.
+    if (prefersReduced || (window.matchMedia && window.matchMedia('(max-width:640px)').matches)){
+      el.textContent = target;
+      return;
+    }
     let cur = 0;
     const step = Math.max(1, Math.ceil(target/40));
     const t = setInterval(()=>{

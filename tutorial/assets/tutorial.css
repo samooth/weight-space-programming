@@ -87,3 +87,40 @@ body.deep-mode .deep-only{display:block}
 }
 .quiz input,.quiz button,.hint-ladder button,.step-done-btn{min-height:38px}
 .feedback:empty{display:none}
+
+/* mobile: layout y controles cómodos para pulgar */
+.command-block{padding-right:44px}
+.command-block pre{font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.step-card .step-head{gap:8px}
+.step-card .step-status{font-size:11px;white-space:nowrap}
+.step-card ul{margin-left:16px;padding-left:4px}
+.hint-ladder button{min-height:40px;margin-bottom:6px}
+.step-done-btn{min-height:44px}
+.quiz input{width:100%;margin:0 0 8px;min-height:44px}
+.quiz button{min-height:44px}
+.checkpoint p,.checkpoint li{overflow-wrap:anywhere}
+footer .container{line-height:1.5}
+
+@media (max-width:640px){
+  .step-card{padding:14px;margin:12px 0}
+  .step-card h3{font-size:15px}
+  .step-card .step-num{width:30px;height:30px;font-size:13px}
+  .command-block{padding:12px 40px 12px 12px;margin:10px 0}
+  .command-block pre{font-size:11px}
+  .command-block .copy-btn{top:6px;right:6px;padding:4px 8px;font-size:10px}
+  .lab-frame iframe{height:360px}
+  .lab-frame .lab-bar{padding:10px 12px;gap:8px;flex-wrap:wrap}
+  .lab-frame .lab-bar h4{font-size:13px}
+  .checkpoint{padding:16px}
+  .session-nav{gap:8px;margin:22px 0 40px}
+  .session-nav a{min-height:44px;display:flex;align-items:center;justify-content:center}
+  .quiz{padding:16px}
+  .quiz input,.quiz button{font-size:14px}
+  .feedback{font-size:13px}
+  .hub-grid{gap:12px}
+}
+@media (max-width:380px){
+  .step-card .step-head{align-items:flex-start}
+  .step-card .step-status{margin-left:0}
+  .lab-frame iframe{height:320px}
+}

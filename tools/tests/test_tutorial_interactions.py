@@ -41,6 +41,46 @@ class TutorialInteractionTests(unittest.TestCase):
         dom = self._dump("sessions/04-tarea-sintetica.html")
         self.assertIn("Diseña tu", dom)
 
+    def test_mobile_css_rules_present(self) -> None:
+        shared = (TUTORIAL / "assets" / "shared.css").read_text(encoding="utf-8")
+        cards = (TUTORIAL / "assets" / "tutorial.css").read_text(encoding="utf-8")
+        js = (TUTORIAL / "assets" / "tutorial.js").read_text(encoding="utf-8")
+        self.assertIn("@media (max-width:640px)", shared)
+        self.assertIn("opacity:1 !important", shared)
+        self.assertIn("text-wrap:balance", shared)
+        self.assertIn("overflow-x:auto", shared)
+        self.assertIn("white-space:pre-wrap", cards)
+        self.assertIn("revealInView", js)
+        self.assertIn("max-width:640px", js)
+
+    def test_no_horizontal_overflow_mobile(self) -> None:
+        for relative in (
+            "index.html",
+            "sessions/03-controles.html",
+            "glosario.html",
+            "labs/tiny_mlp_microscope.html",
+            "labs/tiny_mlp_explore.html",
+        ):
+            source = TUTORIAL / relative
+            marker = source.with_name("_diag_" + source.name)
+            inject = (
+                '<div id="diag"></div><script>document.getElementById("diag").textContent='
+                '"SW="+document.documentElement.scrollWidth+" VW="+window.innerWidth;</script>'
+            )
+            marker.write_text(
+                source.read_text(encoding="utf-8").replace("</body>", inject + "</body>"),
+                encoding="utf-8",
+            )
+            try:
+                dom = self._dump(str(marker.relative_to(TUTORIAL)))
+            finally:
+                marker.unlink(missing_ok=True)
+            import re
+
+            match = re.search(r'<div id="diag">SW=(\d+) VW=(\d+)', dom)
+            self.assertIsNotNone(match, relative)
+            self.assertLessEqual(int(match.group(1)), int(match.group(2)), relative)
+
 
 if __name__ == "__main__":
     unittest.main()
