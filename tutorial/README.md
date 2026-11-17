@@ -40,6 +40,7 @@ bash tutorial/regenerate_labs.sh
 ```
 
 - [Hub interactivo](index.html)
+- [Glosario bilingüe ES/EN, dos niveles](glosario.html) · [fuente Markdown](glosario.md)
 - [Laboratorios](labs/) (incluye `tiny_mlp_microscope.html`)
 - [Plan web](PLAN.md)
 
