@@ -90,10 +90,10 @@ python -m wsp render examples/tiny_mlp.json --mode cards --budget 2000
 python -m wsp diff examples/tiny_mlp.json examples/tiny_mlp_edited.json
 
 # Self-contained HTML report for a human.
-python -m wsp report examples/tiny_mlp.json --out /tmp/tiny_mlp.html
+python -m wsp report examples/tiny_mlp.json --out artifacts/tiny_mlp.html
 
 # Interactive, offline weight explorer (single HTML file).
-python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp_explore.html
+python -m wsp explore examples/tiny_mlp.json --out artifacts/tiny_mlp_explore.html
 
 # Forward pass with activations, logits, behavior and an optional ablation.
 python -m wsp probe examples/tiny_mlp.json --input "1,0,-1" --top-k 2
@@ -106,21 +106,21 @@ python -m wsp probe-hf /path/to/local/model --text "hello" \
 
 # Microscope M1 behavior snapshot (offline HTML, input selector, top-k, entropy, margin).
 python -m wsp microscope examples/tiny_mlp.json --input "1,0,-1" --input "1,1,1" \
-  --out /tmp/tiny_mlp_microscope.html --top-k 2
+  --out artifacts/tiny_mlp_microscope.html --top-k 2
 
 # Localhost workbench server (Phase 2).
 python -m wsp serve --allow-root ./models --port 7860
 python -m wsp explore examples/tiny_mlp.json \
   --compare examples/tiny_mlp_edited.json \
-  --out /tmp/tiny_mlp_compare.html
+  --out artifacts/tiny_mlp_compare.html
 
 # Remove one direction from a 4x3 weight matrix.
-printf '1 0 0 0\n' > /tmp/direction.txt
+printf '1 0 0 0\n' > artifacts/direction.txt
 python -m wsp edit examples/tiny_mlp.json \
   --op project_out \
   --tensor layer1.weight \
-  --direction /tmp/direction.txt \
-  --out /tmp/tiny_mlp_projected.npz
+  --direction artifacts/direction.txt \
+  --out artifacts/tiny_mlp_projected.npz
 ```
 
 After installing, replace `python -m wsp` with `wsp`.
@@ -200,7 +200,7 @@ python -m wsp render model.safetensors --mode topk --top-k 128 --budget 16000
 `wsp explore` writes one offline HTML file for visual inspection:
 
 ```bash
-python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp.html
+python -m wsp explore examples/tiny_mlp.json --out artifacts/tiny_mlp.html
 ```
 
 Open it in a browser. It needs no server, network access, CDN, or build step. The
@@ -224,7 +224,7 @@ With an edited twin, add the diff toggle:
 ```bash
 python -m wsp explore examples/tiny_mlp.json \
   --compare examples/tiny_mlp_edited.json \
-  --out /tmp/tiny_mlp_compare.html
+  --out artifacts/tiny_mlp_compare.html
 ```
 
 Base, edited, and delta views share the same canvas. The delta view is edited

@@ -185,7 +185,7 @@ python -m wsp probe examples/tiny_mlp.json --input "1,1,1" \
 
 # Ablate a direction in a hidden layer.
 python -m wsp probe examples/tiny_mlp.json --input "1,1,1" \
-  --ablate direction:0 --direction /tmp/direction.npy
+  --ablate direction:0 --direction artifacts/direction.npy
 ```
 
 The optional transformer adapter is a separate command because it requires

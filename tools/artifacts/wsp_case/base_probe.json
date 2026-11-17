@@ -1,0 +1,146 @@
+{
+  "tool": "wsp-probe",
+  "version": "0.6.0",
+  "created_utc": "2026-11-17T17:29:10+00:00",
+  "model_fingerprint": "sha256:7b239b039456ac3066279bc188ca002527c3c29c1528262c3d8dcbfe7f6a3ac0",
+  "architecture": {
+    "type": "mlp",
+    "layer_count": 2,
+    "hidden_layers": 1,
+    "input_dim": 3,
+    "output_dim": 2,
+    "activation": "relu"
+  },
+  "input": [
+    1.0,
+    0.0,
+    -1.0
+  ],
+  "layers": [
+    {
+      "index": 0,
+      "name": "layer1",
+      "weight": "layer1.weight",
+      "bias": "layer1.bias",
+      "tensors": [
+        "layer1.weight",
+        "layer1.bias"
+      ],
+      "shape": [
+        4,
+        3
+      ],
+      "input_dim": 3,
+      "output_dim": 4,
+      "activation": "relu",
+      "parameters": 16,
+      "weight_matrix": {
+        "shape": [
+          4,
+          3
+        ],
+        "values": [
+          0.8999999761581421,
+          -0.10000000149011612,
+          0.20000000298023224,
+          -0.20000000298023224,
+          0.800000011920929,
+          -0.30000001192092896,
+          0.4000000059604645,
+          0.30000001192092896,
+          0.699999988079071,
+          -0.6000000238418579,
+          0.10000000149011612,
+          0.5
+        ],
+        "sampled": false,
+        "total": 12
+      }
+    },
+    {
+      "index": 1,
+      "name": "layer2",
+      "weight": "layer2.weight",
+      "bias": "layer2.bias",
+      "tensors": [
+        "layer2.weight",
+        "layer2.bias"
+      ],
+      "shape": [
+        2,
+        4
+      ],
+      "input_dim": 4,
+      "output_dim": 2,
+      "activation": "linear",
+      "parameters": 10,
+      "weight_matrix": {
+        "shape": [
+          2,
+          4
+        ],
+        "values": [
+          2.5,
+          -0.30000001192092896,
+          0.20000000298023224,
+          0.4000000059604645,
+          0.0,
+          0.25,
+          -0.10000000149011612,
+          0.800000011920929
+        ],
+        "sampled": false,
+        "total": 8
+      }
+    }
+  ],
+  "activations": [],
+  "attention": [],
+  "logit_lens": [],
+  "logits": [
+    0.4999999329447746,
+    0.5
+  ],
+  "probabilities": [
+    0.49999998323619366,
+    0.5000000167638063
+  ],
+  "behavior": {
+    "predicted": 1,
+    "predicted_label": "1",
+    "top_k": [
+      {
+        "index": 1,
+        "label": "1",
+        "logit": 0.5,
+        "probability": 0.5000000167638063
+      },
+      {
+        "index": 0,
+        "label": "0",
+        "logit": 0.4999999329447746,
+        "probability": 0.49999998323619366
+      }
+    ],
+    "entropy": 0.6931471805599447,
+    "normalized_entropy": 0.9999999999999992,
+    "margin": 6.705522537231445e-08,
+    "logit_norm": 0.7071067337713446,
+    "probability_sum": 1.0
+  },
+  "ablations": [],
+  "notes": [],
+  "cache": {
+    "enabled": true,
+    "key": "sha256:56e16e9e03903f1ac9044c963abfbd4d13a842546f17d39f3c5800deae1e773c",
+    "hit": true,
+    "path": "/home/t0m4s/.cache/wsp/probe/56e16e9e03903f1ac9044c963abfbd4d13a842546f17d39f3c5800deae1e773c.json"
+  },
+  "budget_used": {
+    "max_passes": 1,
+    "max_tokens": null,
+    "passes": 1,
+    "tokens": 3,
+    "remaining_passes": 0
+  }
+}

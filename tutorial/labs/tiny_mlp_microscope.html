@@ -335,6 +335,16 @@
     color: #6f4d10;
     font-size: 0.73rem;
   }
+  .comparison-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .comparison-side { padding: 0.6rem 0.7rem; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfc; }
+  .comparison-side.edited { border-color: #9bd4cb; background: #f6fbfa; }
+  .comparison-side h4 { margin: 0 0 0.4rem; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .comparison-row { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.16rem 0; font-size: 0.73rem; border-bottom: 1px solid #eef2f4; }
+  .comparison-row:last-child { border-bottom: 0; }
+  .comparison-row span:first-child { color: var(--faint); }
+  .comparison-row span:last-child { font-family: var(--mono); }
+  .comparison-note { margin-top: 0.55rem; color: var(--muted); font-size: 0.72rem; }
+  @media (max-width: 720px) { .comparison-grid { grid-template-columns: 1fr; } }
   .attention, .activations, .ablations { overflow: hidden; }
   .panel-section { padding: 0.55rem 0.85rem 0.9rem; }
   .attention-controls { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; padding: 0.55rem 0.85rem 0; }
@@ -467,6 +477,11 @@
       </div>
     </section>
 
+    <section class="panel" id="comparison-panel" hidden>
+      <div class="panel-head"><h2>A/B comparison</h2></div>
+      <div class="panel-section" id="comparison-body"></div>
+    </section>
+
     <section class="panel attention" id="attention-panel" hidden>
       <div class="panel-head">
         <h2>Attention</h2>
@@ -524,7 +539,7 @@
   </div>
 </footer>
 
-<script id="wsp-data" type="application/json">{"tool":"wsp-microscope","version":"0.4.3","created_utc":"2026-11-07T20:11:47+00:00","meta":{"title":"Laboratorio: microscopio","view_count":2,"captures":["behavior","logits"],"tool_version":"0.4.3"},"model":{"adapter":"numpy-mlp","fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","source":"tiny_mlp.json","architecture":{"type":"mlp","layer_count":2,"hidden_layers":1,"input_dim":3,"output_dim":2,"activation":"relu"}},"budget":{"top_k":2,"views":2,"captures":["behavior","logits"],"max_capture_elements":200000,"activation":"relu"},"views":[{"id":"view-0","label":"input 1","input":{"kind":"vector","values":[1.0,0.0,-1.0]},"result":{"model_fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","architecture":{"type":"mlp","layer_count":2,"hidden_layers":1,"input_dim":3,"output_dim":2,"activation":"relu"},"layers":[{"index":0,"name":"layer1","weight":"layer1.weight","bias":"layer1.bias","tensors":["layer1.weight","layer1.bias"],"shape":[4,3],"input_dim":3,"output_dim":4,"activation":"relu","parameters":16,"weight_matrix":{"shape":[4,3],"values":[0.800000011920929,-0.4000000059604645,0.10000000149011612,-0.20000000298023224,0.8999999761581421,-0.30000001192092896,0.4000000059604645,0.30000001192092896,0.699999988079071,-0.6000000238418579,0.10000000149011612,0.5],"sampled":false,"total":12}},{"index":1,"name":"layer2","weight":"layer2.weight","bias":"layer2.bias","tensors":["layer2.weight","layer2.bias"],"shape":[2,4],"input_dim":4,"output_dim":2,"activation":"linear","parameters":10,"weight_matrix":{"shape":[2,4],"values":[0.5,-0.699999988079071,0.20000000298023224,0.4000000059604645,-0.30000001192092896,0.6000000238418579,-0.10000000149011612,0.800000011920929],"sampled":false,"total":8}}],"input":[1.0,0.0,-1.0],"behavior":{"predicted":0,"predicted_label":"0","top_k":[{"index":0,"label":"0","logit":0.45000000670552254,"probability":0.687831335158223},{"index":1,"label":"1","logit":-0.3400000146031381,"probability":0.312168664841777}],"entropy":0.6208248753667555,"normalized_entropy":0.8956609689521269,"margin":0.7900000213086606,"logit_norm":0.5640035602415152,"probability_sum":1.0},"cache":{"enabled":true,"hit":false,"key":"sha256:06ce8df02ebd8948ee8716ba7d5fb4368a7d2a167636b82e50fef36ac8deedbb"},"notes":[],"logits":[0.45000000670552254,-0.3400000146031381],"probabilities":[0.687831335158223,0.312168664841777]}},{"id":"view-1","label":"input 2","input":{"kind":"vector","values":[1.0,1.0,1.0]},"result":{"model_fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","architecture":{"type":"mlp","layer_count":2,"hidden_layers":1,"input_dim":3,"output_dim":2,"activation":"relu"},"layers":[{"index":0,"name":"layer1","weight":"layer1.weight","bias":"layer1.bias","tensors":["layer1.weight","layer1.bias"],"shape":[4,3],"input_dim":3,"output_dim":4,"activation":"relu","parameters":16,"weight_matrix":{"shape":[4,3],"values":[0.800000011920929,-0.4000000059604645,0.10000000149011612,-0.20000000298023224,0.8999999761581421,-0.30000001192092896,0.4000000059604645,0.30000001192092896,0.699999988079071,-0.6000000238418579,0.10000000149011612,0.5],"sampled":false,"total":12}},{"index":1,"name":"layer2","weight":"layer2.weight","bias":"layer2.bias","tensors":["layer2.weight","layer2.bias"],"shape":[2,4],"input_dim":4,"output_dim":2,"activation":"linear","parameters":10,"weight_matrix":{"shape":[2,4],"values":[0.5,-0.699999988079071,0.20000000298023224,0.4000000059604645,-0.30000001192092896,0.6000000238418579,-0.10000000149011612,0.800000011920929],"sampled":false,"total":8}}],"input":[1.0,1.0,1.0],"behavior":{"predicted":0,"predicted_label":"0","top_k":[{"index":0,"label":"0","logit":0.5000000424683089,"probability":0.6910430288319334},{"index":1,"label":"1","logit":-0.30500003442168344,"probability":0.3089569711680666}],"entropy":0.6182635723201153,"normalized_entropy":0.8919657897485254,"margin":0.8050000768899923,"logit_norm":0.5856834157337382,"probability_sum":1.0},"cache":{"enabled":true,"hit":false,"key":"sha256:cfccabe52e22b66443fc1378e24f7b1daa1eb39b6557d86eb5a46c314b42b119"},"notes":[],"logits":[0.5000000424683089,-0.30500003442168344],"probabilities":[0.6910430288319334,0.3089569711680666]}}],"notes":["MLP snapshot: activation=relu."],"verification":{"status":"not_run"}}</script>
+<script id="wsp-data" type="application/json">{"tool":"wsp-microscope","version":"0.6.0","created_utc":"2026-11-17T17:41:03+00:00","meta":{"title":"Laboratorio: microscopio","view_count":2,"captures":["behavior","logits"],"tool_version":"0.6.0"},"model":{"adapter":"numpy-mlp","fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","source":"tiny_mlp.json","architecture":{"type":"mlp","layer_count":2,"hidden_layers":1,"input_dim":3,"output_dim":2,"activation":"relu"}},"budget":{"top_k":2,"views":2,"captures":["behavior","logits"],"max_capture_elements":200000,"activation":"relu"},"views":[{"id":"view-0","label":"input 1","input":{"kind":"vector","values":[1.0,0.0,-1.0]},"result":{"model_fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","architecture":{"type":"mlp","layer_count":2,"hidden_layers":1,"input_dim":3,"output_dim":2,"activation":"relu"},"layers":[{"index":0,"name":"layer1","weight":"layer1.weight","bias":"layer1.bias","tensors":["layer1.weight","layer1.bias"],"shape":[4,3],"input_dim":3,"output_dim":4,"activation":"relu","parameters":16,"weight_matrix":{"shape":[4,3],"values":[0.800000011920929,-0.4000000059604645,0.10000000149011612,-0.20000000298023224,0.8999999761581421,-0.30000001192092896,0.4000000059604645,0.30000001192092896,0.699999988079071,-0.6000000238418579,0.10000000149011612,0.5],"sampled":false,"total":12}},{"index":1,"name":"layer2","weight":"layer2.weight","bias":"layer2.bias","tensors":["layer2.weight","layer2.bias"],"shape":[2,4],"input_dim":4,"output_dim":2,"activation":"linear","parameters":10,"weight_matrix":{"shape":[2,4],"values":[0.5,-0.699999988079071,0.20000000298023224,0.4000000059604645,-0.30000001192092896,0.6000000238418579,-0.10000000149011612,0.800000011920929],"sampled":false,"total":8}}],"input":[1.0,0.0,-1.0],"behavior":{"predicted":0,"predicted_label":"0","top_k":[{"index":0,"label":"0","logit":0.45000000670552254,"probability":0.687831335158223},{"index":1,"label":"1","logit":-0.3400000146031381,"probability":0.312168664841777}],"entropy":0.6208248753667555,"normalized_entropy":0.8956609689521269,"margin":0.7900000213086606,"logit_norm":0.5640035602415152,"probability_sum":1.0},"cache":{"enabled":true,"hit":false,"key":"sha256:b39373e40984bf738a68e93d521c8c4b57e8ea393ba9ad0de02c3074648fd68e"},"notes":[],"logits":[0.45000000670552254,-0.3400000146031381],"probabilities":[0.687831335158223,0.312168664841777],"budget_used":{"max_passes":null,"max_tokens":null,"passes":1,"tokens":3,"remaining_passes":null}}},{"id":"view-1","label":"input 2","input":{"kind":"vector","values":[1.0,1.0,1.0]},"result":{"model_fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","architecture":{"type":"mlp","layer_count":2,"hidden_layers":1,"input_dim":3,"output_dim":2,"activation":"relu"},"layers":[{"index":0,"name":"layer1","weight":"layer1.weight","bias":"layer1.bias","tensors":["layer1.weight","layer1.bias"],"shape":[4,3],"input_dim":3,"output_dim":4,"activation":"relu","parameters":16,"weight_matrix":{"shape":[4,3],"values":[0.800000011920929,-0.4000000059604645,0.10000000149011612,-0.20000000298023224,0.8999999761581421,-0.30000001192092896,0.4000000059604645,0.30000001192092896,0.699999988079071,-0.6000000238418579,0.10000000149011612,0.5],"sampled":false,"total":12}},{"index":1,"name":"layer2","weight":"layer2.weight","bias":"layer2.bias","tensors":["layer2.weight","layer2.bias"],"shape":[2,4],"input_dim":4,"output_dim":2,"activation":"linear","parameters":10,"weight_matrix":{"shape":[2,4],"values":[0.5,-0.699999988079071,0.20000000298023224,0.4000000059604645,-0.30000001192092896,0.6000000238418579,-0.10000000149011612,0.800000011920929],"sampled":false,"total":8}}],"input":[1.0,1.0,1.0],"behavior":{"predicted":0,"predicted_label":"0","top_k":[{"index":0,"label":"0","logit":0.5000000424683089,"probability":0.6910430288319334},{"index":1,"label":"1","logit":-0.30500003442168344,"probability":0.3089569711680666}],"entropy":0.6182635723201153,"normalized_entropy":0.8919657897485254,"margin":0.8050000768899923,"logit_norm":0.5856834157337382,"probability_sum":1.0},"cache":{"enabled":true,"hit":false,"key":"sha256:c4f4e83f3cdcc87a8430a59f22135dc85bfb78b272be5e1fe1fa568175edab6c"},"notes":[],"logits":[0.5000000424683089,-0.30500003442168344],"probabilities":[0.6910430288319334,0.3089569711680666],"budget_used":{"max_passes":null,"max_tokens":null,"passes":1,"tokens":3,"remaining_passes":null}}}],"comparison":null,"notes":["MLP snapshot: activation=relu."],"verification":{"status":"not_run"}}</script>
 <script>
 (() => {
   "use strict";
@@ -613,7 +628,7 @@
     renderAll();
   }
 
-  function renderMeta() {
+  function renderMeta(view) {
     const host = $("meta");
     clear(host);
     const chips = [
@@ -621,6 +636,8 @@
       ["type", ARCH.type || "unknown"],
       ["fingerprint", shortFingerprint(MODEL.fingerprint)],
       ["views", VIEWS.length],
+      ["passes", (view.result && view.result.budget_used && view.result.budget_used.passes) || 0],
+      ["tokens", (view.result && view.result.budget_used && view.result.budget_used.tokens) || 0],
       ["captures", (DATA.meta.captures || []).join(", ") || "behavior"]
     ];
     chips.forEach(([label, value]) => {
@@ -845,13 +862,14 @@
   function renderAll() {
     const view = currentView();
     if (!view) return;
-    renderMeta();
+    renderMeta(view);
     renderInputs();
     renderModel();
     renderInput(view);
     renderPrediction(view);
     renderStats(view);
     renderTopK(view);
+    renderComparison(view);
     renderAttention(view);
     renderActivations(view);
     renderLogitLens(view);
@@ -1167,6 +1185,56 @@
         host.appendChild(canvas);
       }
     });
+  }
+
+  function renderComparison(view) {
+    const panel = $("comparison-panel");
+    const comparison = DATA.comparison || {};
+    if (!comparison.enabled || !Array.isArray(comparison.pairs) || !comparison.pairs.length) {
+      panel.hidden = true;
+      return;
+    }
+    const pair = comparison.pairs.find((item) => item.base === view.id || item.edited === view.id);
+    if (!pair) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const host = $("comparison-body");
+    clear(host);
+    const grid = document.createElement("div");
+    grid.className = "comparison-grid";
+    [pair.base, pair.edited].forEach((id, index) => {
+      const other = VIEWS.find((item) => item.id === id);
+      if (!other) return;
+      const behavior = (other.result && other.result.behavior) || {};
+      const top = Array.isArray(behavior.top_k) && behavior.top_k.length ? behavior.top_k[0] : null;
+      const budget = (other.result && other.result.budget_used) || {};
+      const box = document.createElement("div");
+      box.className = "comparison-side" + (index === 1 ? " edited" : "");
+      const title = document.createElement("h4");
+      title.textContent = index === 0 ? "base" : "edited";
+      box.appendChild(title);
+      const rows = [
+        ["prediction", behavior.predicted_label],
+        ["entropy", fmt(behavior.entropy)],
+        ["margin", fmt(behavior.margin)],
+        ["top-1 probability", top ? fmtPct(top.probability) : "n/a"],
+        ["passes", budget.passes !== undefined ? budget.passes : "n/a"],
+        ["tokens", budget.tokens !== undefined ? budget.tokens : "n/a"],
+      ];
+      rows.forEach(([label, value]) => {
+        const row = document.createElement("div");
+        row.className = "comparison-row";
+        row.appendChild(el("span", null, label));
+        row.appendChild(el("span", null, String(value)));
+        box.appendChild(row);
+      });
+      grid.appendChild(box);
+    });
+    host.appendChild(grid);
+    const note = document.createElement("div");
+    note.className = "comparison-note";
+    note.textContent = "Same input, same sampling settings. Only the weights differ. "
+      + "This is an intervention effect, not proof of causation.";
+    host.appendChild(note);
   }
 
   function exportView() {

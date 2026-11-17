@@ -9,10 +9,10 @@ Phase 1 (`wsp explore`) is implemented as described above:
 
 ```bash
 cd tools
-python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp.html
+python -m wsp explore examples/tiny_mlp.json --out artifacts/tiny_mlp.html
 python -m wsp explore examples/tiny_mlp.json \\
   --compare examples/tiny_mlp_edited.json \\
-  --out /tmp/tiny_mlp_compare.html
+  --out artifacts/tiny_mlp_compare.html
 ```
 
 Phase 2 (`wsp serve`) now has an advanced stdlib implementation:
@@ -90,7 +90,7 @@ least one of four actions: predict, locate, edit, or verify.
 ### Phase 1: `wsp explore` — static interactive HTML
 
 ```bash
-python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp.html
+python -m wsp explore examples/tiny_mlp.json --out artifacts/tiny_mlp.html
 ```
 
 One self-contained HTML file with inline CSS, JavaScript, and a JSON payload. It

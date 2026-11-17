@@ -78,7 +78,7 @@ Aquí aprendes a localizar la diferencia exacta. No “algo cambió”: **qué, 
 ```bash
 python -m wsp explore examples/tiny_mlp.json \
   --compare examples/tiny_mlp_edited.json \
-  --out /tmp/tiny_mlp_compare.html
+  --out artifacts/tiny_mlp_compare.html
 ```
 
 Abre el archivo en tu navegador. Sin servidor. Sin red. Sin instalación.  
@@ -90,18 +90,18 @@ Ese es el primer momento en que el peso se vuelve **visual y navegable**.
 ## El quinto ejercicio: editar con humildad
 
 ```bash
-printf '1 0 0 0\n' > /tmp/direction.txt
+printf '1 0 0 0\n' > artifacts/direction.txt
 python -m wsp edit examples/tiny_mlp.json \
   --op project_out \
   --tensor layer1.weight \
-  --direction /tmp/direction.txt \
-  --out /tmp/tiny_mlp_projected.npz
+  --direction artifacts/direction.txt \
+  --out artifacts/tiny_mlp_projected.npz
 ```
 
 Después, verifica:
 
 ```bash
-python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_projected.npz
+python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_projected.npz
 ```
 
 Has cambiado algo. Pero recuerda: **el manifiesto dice `verification.status = not_run`**. El edit no es éxito hasta que una prueba conductual lo confirme.

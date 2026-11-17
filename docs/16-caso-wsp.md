@@ -10,7 +10,7 @@ dirección** de una capa, sin entrenamiento.
 ```bash
 cd tools
 python cases/generate_case.py
-bash cases/wsp_case.sh /tmp/wsp_case
+bash cases/wsp_case.sh artifacts/wsp_case
 ```
 
 Genera `examples/tiny_loop_mlp.json` y `examples/tiny_loop_mlp_edited.json`.

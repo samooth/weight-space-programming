@@ -45,7 +45,7 @@ python -m wsp edit examples/tiny_mlp.json \
   --tensor layer1.weight \
   --indices 0 \
   --factor 0.0 \
-  --out /tmp/tiny_mlp_zeroed_row.npz
+  --out artifacts/tiny_mlp_zeroed_row.npz
 ```
 
 Acabas de poner a cero la primera fila de `layer1.weight`. Es un cambio burdo, pero perfecto para entrenar la mirada.
@@ -55,7 +55,7 @@ Acabas de poner a cero la primera fila de `layer1.weight`. Es un cambio burdo, p
 ## Ejercicio 2: leer el diff como un mapa
 
 ```bash
-python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_zeroed_row.npz
+python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_zeroed_row.npz
 ```
 
 Lee el resultado con calma. Debes ver, al menos:
@@ -75,8 +75,8 @@ La lección: **un diff bien leído ya te dice dónde mirar**, antes de abrir el 
 
 ```bash
 python -m wsp explore examples/tiny_mlp.json \
-  --compare /tmp/tiny_mlp_zeroed_row.npz \
-  --out /tmp/tiny_mlp_zeroed_row.html
+  --compare artifacts/tiny_mlp_zeroed_row.npz \
+  --out artifacts/tiny_mlp_zeroed_row.html
 ```
 
 Abre el archivo y haz esto, en orden:
@@ -98,20 +98,20 @@ Si algo no coincide, no asumas que el explorador está mal. Revisa primero tu co
 Ahora hagamos algo más fino: quitar una dirección de salida.
 
 ```bash
-printf '1 0 0 0\n' > /tmp/direction.txt
+printf '1 0 0 0\n' > artifacts/direction.txt
 python -m wsp edit examples/tiny_mlp.json \
   --op project_out \
   --tensor layer1.weight \
-  --direction /tmp/direction.txt \
+  --direction artifacts/direction.txt \
   --axis output \
   --strength 1.0 \
-  --out /tmp/tiny_mlp_projected.npz
+  --out artifacts/tiny_mlp_projected.npz
 ```
 
 Luego:
 
 ```bash
-python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_projected.npz
+python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_projected.npz
 ```
 
 Pregúntate:
@@ -141,13 +141,13 @@ python -m wsp edit examples/tiny_mlp_edited.json \
   --tensor layer1.weight \
   --indices 0 \
   --factor 0 \
-  --out /tmp/tiny_mlp_reverted.npz
+  --out artifacts/tiny_mlp_reverted.npz
 ```
 
 Eso no es una reversión general; es un parche dirigido. Compáralo:
 
 ```bash
-python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_reverted.npz
+python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_reverted.npz
 ```
 
 Pregunta clave: **¿el resultado es igual al original?** Probablemente no en todos los parámetros, porque el edit original cambió más de uno. Eso es la lección: **un parche local no es una reversión global**.

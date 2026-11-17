@@ -21,30 +21,30 @@ python -m wsp render examples/tiny_mlp.json --mode full --budget 4000
 python -m wsp diff examples/tiny_mlp.json examples/tiny_mlp_edited.json
 
 # A self-contained human-readable HTML report.
-python -m wsp report examples/tiny_mlp.json --out /tmp/tiny_mlp.html
+python -m wsp report examples/tiny_mlp.json --out artifacts/tiny_mlp.html
 
 # An offline interactive explorer, with an optional edited twin.
-python -m wsp explore examples/tiny_mlp.json --out /tmp/tiny_mlp_explore.html
+python -m wsp explore examples/tiny_mlp.json --out artifacts/tiny_mlp_explore.html
 python -m wsp explore examples/tiny_mlp.json \
   --compare examples/tiny_mlp_edited.json \
-  --out /tmp/tiny_mlp_compare.html
+  --out artifacts/tiny_mlp_compare.html
 
 # Remove a direction from layer1.weight (4 output rows, so the vector has length 4).
-printf '1 0 0 0\n' > /tmp/direction.txt
+printf '1 0 0 0\n' > artifacts/direction.txt
 python -m wsp edit examples/tiny_mlp.json \
   --op project_out \
   --tensor layer1.weight \
-  --direction /tmp/direction.txt \
-  --out /tmp/tiny_mlp_projected.npz
+  --direction artifacts/direction.txt \
+  --out artifacts/tiny_mlp_projected.npz
 
 # Merge the base with the edited twin.
 python -m wsp merge examples/tiny_mlp.json examples/tiny_mlp_edited.json \
-  --alpha 0.5 --out /tmp/tiny_mlp_merged.npz
+  --alpha 0.5 --out artifacts/tiny_mlp_merged.npz
 ```
 
 The `.npz` outputs can be inspected with the same commands:
 
 ```bash
-python -m wsp inspect /tmp/tiny_mlp_projected.npz
-python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_projected.npz
+python -m wsp inspect artifacts/tiny_mlp_projected.npz
+python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_projected.npz
 ```

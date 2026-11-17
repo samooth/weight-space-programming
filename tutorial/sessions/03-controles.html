@@ -72,8 +72,8 @@
       <p>Compara <code>project_out</code> con un edit que solo toca la salida.</p>
       <div class="command-block">
         <button class="copy-btn">Copiar</button>
-        <pre>python -m wsp edit examples/tiny_mlp.json --op scale --tensor layer2.bias --factor 0.0 --out /tmp/tiny_mlp_baseline.npz
-python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz
+        <pre>python -m wsp edit examples/tiny_mlp.json --op scale --tensor layer2.bias --factor 0.0 --out artifacts/tiny_mlp_baseline.npz
+python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_baseline.npz
 </pre>
       </div>
       <div class="deep-only"><p style="color:var(--muted);font-size:13px;margin-top:8px">Modo profundo: el baseline solo-output suele cambiar menos parámetros que el edit estructurado.</p></div>
@@ -121,7 +121,7 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz
       <p>Añade una actualización de rango uno.</p>
       <div class="command-block">
         <button class="copy-btn">Copiar</button>
-        <pre>python -m wsp edit examples/tiny_mlp.json --op rank1 --tensor layer1.weight --u <(printf '0 1 0 0') --v <(printf '0 0 1') --strength 0.5 --out /tmp/tiny_mlp_rank1.npz
+        <pre>python -m wsp edit examples/tiny_mlp.json --op rank1 --tensor layer1.weight --u <(printf '0 1 0 0') --v <(printf '0 0 1') --strength 0.5 --out artifacts/tiny_mlp_rank1.npz
 </pre>
       </div>
       <div class="lab-frame">
@@ -143,7 +143,7 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz
       <p>Interpola base y editado.</p>
       <div class="command-block">
         <button class="copy-btn">Copiar</button>
-        <pre>python -m wsp merge examples/tiny_mlp.json examples/tiny_mlp_edited.json --alpha 0.5 --out /tmp/tiny_mlp_merged.npz
+        <pre>python -m wsp merge examples/tiny_mlp.json examples/tiny_mlp_edited.json --alpha 0.5 --out artifacts/tiny_mlp_merged.npz
 </pre>
       </div>
       <div class="lab-frame">
@@ -165,7 +165,7 @@ python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz
       <p>Injerta un tensor desde un donor.</p>
       <div class="command-block">
         <button class="copy-btn">Copiar</button>
-        <pre>python -m wsp graft examples/tiny_mlp.json examples/tiny_mlp_edited.json --tensors layer2.bias --out /tmp/tiny_mlp_grafted.npz
+        <pre>python -m wsp graft examples/tiny_mlp.json examples/tiny_mlp_edited.json --tensors layer2.bias --out artifacts/tiny_mlp_grafted.npz
 </pre>
       </div>
       <div class="lab-frame">

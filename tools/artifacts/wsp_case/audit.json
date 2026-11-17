@@ -1,0 +1,18 @@
+{
+  "status": "pass",
+  "tool": "wsp-audit",
+  "version": "0.6.0",
+  "created_utc": "2026-11-17T17:41:07+00:00",
+  "summary": {
+    "expected_tensors": 4,
+    "actual_tensors": 4,
+    "modified": 0,
+    "added": 0,
+    "removed": 0,
+    "missing_hash": 0
+  },
+  "modified": [],
+  "added": [],
+  "removed": [],
+  "missing_hash": []
+}

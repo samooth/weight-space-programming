@@ -4,7 +4,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-OUT="${1:-/tmp/wsp_case}"
+mkdir -p artifacts
+OUT="${1:-artifacts/wsp_case}"
 mkdir -p "$OUT"
 
 echo "1/6 generating case bundles"

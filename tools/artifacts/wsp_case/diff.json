@@ -1,0 +1,188 @@
+{
+  "base_source": "examples/tiny_loop_mlp.json",
+  "edited_source": "examples/tiny_loop_mlp_edited.json",
+  "base_fingerprint": "sha256:7b239b039456ac3066279bc188ca002527c3c29c1528262c3d8dcbfe7f6a3ac0",
+  "edited_fingerprint": "sha256:c059606b9ee91339c749b8e7f4263920954e6c84724c8d3671a555cf2a560ef2",
+  "summary": {
+    "tensor_count": 4,
+    "total_parameters": 26,
+    "changed_params": 3,
+    "changed_fraction": 0.11538461538461539,
+    "changed_tensors": 1,
+    "total_delta_norm": 0.9273618272145843,
+    "total_base_norm": 3.284052381415973,
+    "relative_delta": 0.2823833847663704,
+    "top_tensors": [
+      {
+        "name": "layer1.weight",
+        "delta_norm": 0.9273618272145843,
+        "changed_params": 3,
+        "changed_fraction": 0.25
+      }
+    ]
+  },
+  "tensors": [
+    {
+      "name": "layer1.weight",
+      "status": "changed",
+      "base_shape": [
+        4,
+        3
+      ],
+      "edited_shape": [
+        4,
+        3
+      ],
+      "base_numel": 12,
+      "changed_params": 3,
+      "changed_fraction": 0.25,
+      "delta_norm": 0.9273618272145843,
+      "base_norm": 1.7291616495090305,
+      "relative_delta": 0.5363071911046364,
+      "max_abs_delta": 0.8999999761581421,
+      "finite_fraction": 1.0,
+      "delta_rank": 1,
+      "top_delta_singular_values": [
+        0.9273618272145843,
+        0.0,
+        0.0
+      ],
+      "top_rows": [
+        {
+          "index": 0,
+          "norm": 0.9273618272145843
+        },
+        {
+          "index": 3,
+          "norm": 0.0
+        },
+        {
+          "index": 2,
+          "norm": 0.0
+        },
+        {
+          "index": 1,
+          "norm": 0.0
+        }
+      ],
+      "top_cols": [
+        {
+          "index": 0,
+          "norm": 0.8999999761581421
+        },
+        {
+          "index": 2,
+          "norm": 0.20000000298023224
+        },
+        {
+          "index": 1,
+          "norm": 0.10000000149011612
+        }
+      ],
+      "notes": []
+    },
+    {
+      "name": "layer1.bias",
+      "status": "unchanged",
+      "base_shape": [
+        4
+      ],
+      "edited_shape": [
+        4
+      ],
+      "base_numel": 4,
+      "changed_params": 0,
+      "changed_fraction": 0.0,
+      "delta_norm": 0.0,
+      "base_norm": 0.5408326924905693,
+      "relative_delta": 0.0,
+      "max_abs_delta": 0.0,
+      "finite_fraction": 1.0,
+      "delta_rank": null,
+      "top_delta_singular_values": [],
+      "top_rows": [],
+      "top_cols": [],
+      "notes": []
+    },
+    {
+      "name": "layer2.weight",
+      "status": "unchanged",
+      "base_shape": [
+        2,
+        4
+      ],
+      "edited_shape": [
+        2,
+        4
+      ],
+      "base_numel": 8,
+      "changed_params": 0,
+      "changed_fraction": 0.0,
+      "delta_norm": 0.0,
+      "base_norm": 2.6930466079302326,
+      "relative_delta": 0.0,
+      "max_abs_delta": 0.0,
+      "finite_fraction": 1.0,
+      "delta_rank": 0,
+      "top_delta_singular_values": [
+        0.0,
+        0.0
+      ],
+      "top_rows": [
+        {
+          "index": 1,
+          "norm": 0.0
+        },
+        {
+          "index": 0,
+          "norm": 0.0
+        }
+      ],
+      "top_cols": [
+        {
+          "index": 3,
+          "norm": 0.0
+        },
+        {
+          "index": 2,
+          "norm": 0.0
+        },
+        {
+          "index": 1,
+          "norm": 0.0
+        },
+        {
+          "index": 0,
+          "norm": 0.0
+        }
+      ],
+      "notes": []
+    },
+    {
+      "name": "layer2.bias",
+      "status": "unchanged",
+      "base_shape": [
+        2
+      ],
+      "edited_shape": [
+        2
+      ],
+      "base_numel": 2,
+      "changed_params": 0,
+      "changed_fraction": 0.0,
+      "delta_norm": 0.0,
+      "base_norm": 0.5,
+      "relative_delta": 0.0,
+      "max_abs_delta": 0.0,
+      "finite_fraction": 1.0,
+      "delta_rank": null,
+      "top_delta_singular_values": [],
+      "top_rows": [],
+      "top_cols": [],
+      "notes": []
+    }
+  ],
+  "missing_in_edited": [],
+  "missing_in_base": [],
+  "notes": []
+}

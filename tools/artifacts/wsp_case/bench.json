@@ -1,0 +1,191 @@
+{
+  "tool": "wsp-bench",
+  "version": "0.6.0",
+  "created_utc": "2026-11-17T17:41:08+00:00",
+  "summary": {
+    "tasks": 4,
+    "passed": 4,
+    "failed": 0,
+    "errors": 0,
+    "checks": 7,
+    "checks_passed": 7,
+    "score": 1.0
+  },
+  "trials": [
+    {
+      "task_id": "read-changed-tensor",
+      "kind": "diff",
+      "description": "Locate the tensor changed by the contrafactual twin.",
+      "status": "pass",
+      "hidden": false,
+      "budget": {
+        "max_elements": 1000000
+      },
+      "checks": [
+        {
+          "name": "changed_tensor",
+          "passed": true,
+          "hidden": false,
+          "expected": "layer1.weight",
+          "actual": "layer1.weight"
+        }
+      ],
+      "observations": {
+        "base_fingerprint": "sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda",
+        "base_parameters": 26,
+        "twin_fingerprint": "sha256:d2c11941cc54b47c3eb369f6109736f503018c2024aabd2f0c135f491524ade3",
+        "changed_params": 3,
+        "changed_tensors": [
+          "layer1.weight",
+          "layer2.weight",
+          "layer2.bias"
+        ],
+        "changed_tensor": "layer1.weight"
+      },
+      "created_utc": "2026-11-17T17:41:08+00:00",
+      "tool_version": "0.6.0",
+      "verification": {
+        "status": "scripted_baseline"
+      },
+      "duration_ms": 1,
+      "score": 1.0
+    },
+    {
+      "task_id": "read-changed-count",
+      "kind": "diff",
+      "description": "Measure how many parameters changed.",
+      "status": "pass",
+      "hidden": false,
+      "budget": {
+        "max_elements": 1000000
+      },
+      "checks": [
+        {
+          "name": "changed_params",
+          "passed": true,
+          "hidden": false,
+          "expected": 3,
+          "actual": 3
+        }
+      ],
+      "observations": {
+        "base_fingerprint": "sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda",
+        "base_parameters": 26,
+        "twin_fingerprint": "sha256:d2c11941cc54b47c3eb369f6109736f503018c2024aabd2f0c135f491524ade3",
+        "changed_params": 3,
+        "changed_tensors": [
+          "layer1.weight",
+          "layer2.weight",
+          "layer2.bias"
+        ],
+        "changed_tensor": "layer1.weight"
+      },
+      "created_utc": "2026-11-17T17:41:08+00:00",
+      "tool_version": "0.6.0",
+      "verification": {
+        "status": "scripted_baseline"
+      },
+      "duration_ms": 0,
+      "score": 1.0
+    },
+    {
+      "task_id": "probe-base-behavior",
+      "kind": "probe",
+      "description": "Run a bounded forward pass over the base model.",
+      "status": "pass",
+      "hidden": false,
+      "budget": {
+        "max_tokens": 1,
+        "top_k": 2,
+        "max_passes": 1
+      },
+      "checks": [
+        {
+          "name": "predicted_label",
+          "passed": true,
+          "hidden": false,
+          "expected": "0",
+          "actual": "0"
+        },
+        {
+          "name": "output_dim",
+          "passed": true,
+          "hidden": false,
+          "expected": 2,
+          "actual": 2
+        },
+        {
+          "name": "passes_used",
+          "passed": true,
+          "hidden": false,
+          "expected": 1,
+          "actual": 1
+        }
+      ],
+      "observations": {
+        "base_fingerprint": "sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda",
+        "base_parameters": 26,
+        "passes_used": 1,
+        "tokens_used": 3,
+        "predicted": 0,
+        "predicted_label": "0",
+        "entropy": 0.6208248753667555,
+        "margin": 0.7900000213086606,
+        "output_dim": 2
+      },
+      "created_utc": "2026-11-17T17:41:08+00:00",
+      "tool_version": "0.6.0",
+      "verification": {
+        "status": "scripted_baseline"
+      },
+      "duration_ms": 0,
+      "score": 1.0
+    },
+    {
+      "task_id": "probe-twin-behavior",
+      "kind": "probe",
+      "description": "Run a bounded forward pass over the edited twin.",
+      "status": "pass",
+      "hidden": false,
+      "budget": {
+        "max_tokens": 1,
+        "top_k": 2,
+        "max_passes": 1
+      },
+      "checks": [
+        {
+          "name": "output_dim",
+          "passed": true,
+          "hidden": false,
+          "expected": 2,
+          "actual": 2
+        },
+        {
+          "name": "passes_used",
+          "passed": true,
+          "hidden": false,
+          "expected": 1,
+          "actual": 1
+        }
+      ],
+      "observations": {
+        "base_fingerprint": "sha256:d2c11941cc54b47c3eb369f6109736f503018c2024aabd2f0c135f491524ade3",
+        "base_parameters": 26,
+        "passes_used": 1,
+        "tokens_used": 3,
+        "predicted": 0,
+        "predicted_label": "0",
+        "entropy": 0.5938016428380867,
+        "margin": 0.9400000235438348,
+        "output_dim": 2
+      },
+      "created_utc": "2026-11-17T17:41:08+00:00",
+      "tool_version": "0.6.0",
+      "verification": {
+        "status": "scripted_baseline"
+      },
+      "duration_ms": 0,
+      "score": 1.0
+    }
+  ]
+}

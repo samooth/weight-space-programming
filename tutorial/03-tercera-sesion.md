@@ -19,17 +19,17 @@ Si tu edit no se distingue del aleatorio, no tienes evidencia.
 ```bash
 # Baseline: anular layer2.bias
 python -m wsp edit examples/tiny_mlp.json --op scale \
-  --tensor layer2.bias --factor 0.0 --out /tmp/tiny_mlp_baseline.npz
-python -m wsp diff examples/tiny_mlp.json /tmp/tiny_mlp_baseline.npz
+  --tensor layer2.bias --factor 0.0 --out artifacts/tiny_mlp_baseline.npz
+python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_baseline.npz
 
 # Operadores
 python -m wsp edit examples/tiny_mlp.json --op project_out \
-  --tensor layer1.weight --direction /tmp/d.txt --axis output --out /tmp/projected.npz
+  --tensor layer1.weight --direction artifacts/d.txt --axis output --out artifacts/projected.npz
 python -m wsp edit examples/tiny_mlp.json --op rank1 \
-  --tensor layer1.weight --u /tmp/u.txt --v /tmp/v.txt --strength 0.5 --out /tmp/rank1.npz
-python -m wsp merge examples/tiny_mlp.json examples/tiny_mlp_edited.json --alpha 0.5 --out /tmp/merged.npz
+  --tensor layer1.weight --u artifacts/u.txt --v artifacts/v.txt --strength 0.5 --out artifacts/rank1.npz
+python -m wsp merge examples/tiny_mlp.json examples/tiny_mlp_edited.json --alpha 0.5 --out artifacts/merged.npz
 python -m wsp graft examples/tiny_mlp.json examples/tiny_mlp_edited.json \
-  --tensors layer2.bias --out /tmp/grafted.npz
+  --tensors layer2.bias --out artifacts/grafted.npz
 ```
 
 ## Predicción antes de revelar
