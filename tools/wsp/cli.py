@@ -133,6 +133,42 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 
 def cmd_render(args: argparse.Namespace) -> int:
     bundle = _load(args.path, args.unsafe_torch_load)
+    tokenizer = None
+    if getattr(args, "tokenizer", None):
+        from .probe_hf import load_hf_tokenizer
+
+        tokenizer = load_hf_tokenizer(args.tokenizer)
+    if getattr(args, "stream", False):
+        from .render import stream_bundle
+
+        out = Path(args.out).expanduser() if getattr(args, "out", None) else None
+        if out:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with out.open("w", encoding="utf-8") as handle:
+                for chunk in stream_bundle(
+                    bundle,
+                    mode=args.mode,
+                    budget=args.budget,
+                    top_k=args.top_k,
+                    full_max_elements=args.full_max_elements,
+                    sparse_quantile=args.sparse_quantile,
+                    tokenizer=tokenizer,
+                ):
+                    handle.write(chunk)
+            print(f"wrote {out}")
+        else:
+            for chunk in stream_bundle(
+                bundle,
+                mode=args.mode,
+                budget=args.budget,
+                top_k=args.top_k,
+                full_max_elements=args.full_max_elements,
+                sparse_quantile=args.sparse_quantile,
+                tokenizer=tokenizer,
+            ):
+                print(chunk, end="", flush=True)
+        return 0
+
     rendered = render_bundle(
         bundle,
         mode=args.mode,
@@ -140,6 +176,7 @@ def cmd_render(args: argparse.Namespace) -> int:
         top_k=args.top_k,
         full_max_elements=args.full_max_elements,
         sparse_quantile=args.sparse_quantile,
+        tokenizer=tokenizer,
     )
     obj = rendered.to_dict()
     obj["source"] = bundle.source
@@ -575,6 +612,38 @@ def cmd_microscope(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from .mcp import serve_stdio
+
+    serve_stdio(args.allow_root, read_only=bool(args.read_only), allow_any=bool(args.allow_any))
+    return 0
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    import json as _json
+
+    from .bench import builtin_tasks, format_bench_text, parse_tasks, run_suite
+
+    if args.tasks:
+        path = Path(args.tasks).expanduser()
+        if not path.is_file():
+            raise WspError(f"task suite not found: {path}")
+        try:
+            raw = _json.loads(path.read_text(encoding="utf-8"))
+        except _json.JSONDecodeError as exc:
+            raise WspError(f"invalid JSON in {path}: {exc}") from exc
+        tasks = parse_tasks(raw, root=path.parent)
+    else:
+        tasks = builtin_tasks()
+
+    report = run_suite(tasks, reveal_hidden=bool(args.reveal_hidden))
+    if args.json:
+        _output(args, "", report)
+    else:
+        _output(args, format_bench_text(report), None)
+    return 0 if report["summary"]["errors"] == 0 else 1
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     bundle = _load(args.path, args.unsafe_torch_load)
     manifest = None
@@ -665,6 +734,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--top-k", type=int, default=64)
     p.add_argument("--full-max-elements", type=int, default=200_000)
     p.add_argument("--sparse-quantile", type=float, default=0.99)
+    p.add_argument("--tokenizer", help="local HF tokenizer directory for exact token counts")
+    p.add_argument("--stream", action="store_true", help="stream the render incrementally (lower memory)")
     p.add_argument("--json", action="store_true")
     p.add_argument("--out", help="write output to this path")
     p.set_defaults(func=cmd_render)
@@ -863,6 +934,25 @@ def build_parser() -> argparse.ArgumentParser:
         help="head:LAYER:HEAD ablation for a Hugging Face model (repeatable)",
     )
     p.set_defaults(func=cmd_microscope)
+
+    p = sub.add_parser("mcp", help="run a stdio MCP server exposing WSP tools")
+    p.add_argument(
+        "--allow-root",
+        action="append",
+        default=[],
+        required=True,
+        help="directory allowed for tool path arguments (repeatable)",
+    )
+    p.add_argument("--read-only", action="store_true", help="disable mutating tools")
+    p.add_argument("--allow-any", action="store_true", help="allow any path (unsafe; for local experiments)")
+    p.set_defaults(func=cmd_mcp)
+
+    p = sub.add_parser("bench", help="run the WSP-Bench scripted baseline suite")
+    p.add_argument("--tasks", help="JSON task suite (default: built-in tiny-mlp suite)")
+    p.add_argument("--reveal-hidden", action="store_true", help="include expected values of hidden checks")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write output to this path")
+    p.set_defaults(func=cmd_bench)
 
     p = sub.add_parser("audit", parents=[loader], help="verify a bundle's manifest, budgets and reproducibility")
     p.add_argument("path")

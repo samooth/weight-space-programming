@@ -98,16 +98,27 @@ def render_weights(
     top_k: int = 64,
     full_max_elements: int = 200_000,
     unsafe_torch_load: bool = False,
+    tokenizer: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Render weights as text for an LLM context window."""
+    """Render weights as text for an LLM context window.
+
+    ``tokenizer`` is an optional local Hugging Face tokenizer directory. When
+    supplied, token counts and truncation are exact for that tokenizer.
+    """
 
     bundle = load_bundle(path, unsafe_torch_load=unsafe_torch_load)
+    tokenizer_obj = None
+    if tokenizer:
+        from wsp.probe_hf import load_hf_tokenizer
+
+        tokenizer_obj = load_hf_tokenizer(tokenizer)
     rendered = render_bundle(
         bundle,
         mode=mode,
         budget=budget,
         top_k=top_k,
         full_max_elements=full_max_elements,
+        tokenizer=tokenizer_obj,
     )
     result = rendered.to_dict()
     result["source"] = bundle.source

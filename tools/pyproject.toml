@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wsp-tools"
-version = "0.4.3"
+version = "0.5.0"
 description = "Practical tools for inspecting, rendering, diffing, and editing neural network weights"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -24,10 +24,11 @@ dev = ["pytest>=7", "ruff>=0.4"]
 wsp = "wsp.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["wsp*"]
+include = ["wsp*", "llm*"]
 
 [tool.setuptools.package-data]
 wsp = ["templates/*.html"]
+llm = ["tool_schemas.json", "*.md"]
 
 [tool.ruff]
 line-length = 100

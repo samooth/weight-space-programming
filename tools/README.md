@@ -14,7 +14,7 @@ claiming that an edit works.
 
 ## Status
 
-- Version: `0.4.3`
+- Version: `0.5.0`
 - Python: `>=3.9`
 - Core dependency: `numpy`
 - Optional: `safetensors`, `torch`, `transformers` (`hf` extra)
@@ -166,6 +166,9 @@ with `weights_only=True`. Do not use it on untrusted files.
 | `probe-hf DIR` | Optional transformer probe: attention, logit lens and head ablation. | `--text`, `--input-ids`, `--layers`, `--heads`, `--capture`, `--ablate-head`, `--device`, `--json` |
 | `microscope PATH` | Self-contained behavior snapshot: input selector, top-k logits, entropy, margin, JSON export. | `--out`, `--input`, `--text`, `--input-ids`, `--capture`, `--top-k`, `--labels`, `--layers`, `--heads`, `--max-tokens`, `--device` |
 | `serve` | Localhost-only workbench server with lazy tensor slicing and edits. | `--allow-root`, `--host`, `--port`, `--output-root`, `--max-request-size` |
+| `audit PATH` | Verify a bundle against a manifest and budget limits. | `--manifest`, `--max-parameters`, `--max-bytes`, `--json`, `--out` |
+| `bench` | Run the WSP-Bench scripted baseline suite. | `--tasks`, `--reveal-hidden`, `--json`, `--out` |
+| `mcp` | Run a stdio MCP server exposing the WSP tools. | `--allow-root`, `--read-only`, `--allow-any` |
 | `fingerprint PATH` | Print the deterministic bundle hash. | none |
 
 Every command accepts `--help`.
@@ -397,20 +400,23 @@ Implemented:
 - `probe-hf` (P2-P3): optional transformer adapter with attention capture, logit
   lens and head-level ablation (Phase 3 of
   [`../docs/12-probe.md`](../docs/12-probe.md));
-- `microscope` (M1-M4): self-contained snapshot with behavior panel, attention
-  heatmaps, activation/logit-lens tables and ablation deltas
-  ([plan](../docs/13-microscope.md)).
+- `microscope` (M1-M5): self-contained snapshot with behavior panel, attention
+  heatmaps, activation/logit-lens tables, ablation deltas, weight heatmaps and
+  bidirectional linking; also available through `/api/microscope` on `wsp serve`
+  ([plan](../docs/13-microscope.md));
+- `audit`: manifest verification, budget accounting and finiteness checks;
+- sharded safetensors and local Hugging Face checkpoint resolution (`load_bundle`
+  reads `model.safetensors.index.json` / `pytorch_model.bin.index.json`);
+- tokenizer-exact render budgets (`--tokenizer` on `wsp render`);
+- stdio MCP wrapper (`wsp mcp --allow-root ...`) exposing the LLM adapter with
+  path allowlists and an optional `--read-only` mode;
+- streaming renders (`wsp render --stream`) and `bench` (WSP-Bench scripted
+  baseline suite with hidden checks).
 
 Planned, not implemented:
 
-- `bench`: WSP-Bench task runner and artifact-complete result records;
-- `microscope` (M2-M6): attention heatmaps, activation series, ablation and
-  cross-pane linking ([plan](../docs/13-microscope.md));
-- `audit`: manifest verification, budget accounting, and reproducibility checks;
-- sharded safetensors and Hugging Face checkpoint resolution;
-- tokenizer-exact render budgets;
-- an MCP server wrapper around `llm/wsp_tools.py`;
-- streaming renders for models that do not fit in memory.
+- value-level linking between the served microscope and the live weight explorer
+  (currently linked nominally via tensor names and embedded weight heatmaps).
 
 See `../docs/04-toolbench.md` for the research specification and the representation
 ladder these tools are meant to support.

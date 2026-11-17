@@ -466,6 +466,12 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                 root = int(body.get("root", 0))
                 relative = _safe_relative(body.get("path", ""))
                 bundle = _load_model(self.roots, root, relative)
+                tokenizer = None
+                tokenizer_path = body.get("tokenizer")
+                if tokenizer_path:
+                    from .probe_hf import load_hf_tokenizer
+
+                    tokenizer = load_hf_tokenizer(_resolve_under(self.roots[root], _safe_relative(tokenizer_path)))
                 rendered = render_bundle(
                     bundle,
                     mode=body.get("mode", "auto"),
@@ -473,6 +479,7 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                     top_k=int(body.get("top_k", 64)),
                     full_max_elements=int(body.get("full_max_elements", 200_000)),
                     sparse_quantile=float(body.get("sparse_quantile", 0.99)),
+                    tokenizer=tokenizer,
                 )
                 self._send_json(HTTPStatus.OK, {"root": root, "path": relative, "render": rendered.to_dict()})
                 return
@@ -546,6 +553,120 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(
                     HTTPStatus.OK,
                     {"url": f"/files?path=labs/{filename}", "path": str(output_path)},
+                )
+                return
+            if route == "/api/microscope":
+                from .microscope import (
+                    build_microscope_data,
+                    build_microscope_html,
+                    view_from_probe,
+                )
+
+                root = int(body.get("root", 0))
+                relative = _safe_relative(body.get("path", ""))
+                path = _resolve_model(self.roots, root, relative)
+                inputs = body.get("inputs") or []
+                if isinstance(inputs, (str, int, float)):
+                    inputs = [inputs]
+                if not inputs:
+                    raise WspError("inputs is required")
+                if len(inputs) > 16:
+                    raise WspError("at most 16 microscope views are supported")
+                title = str(body.get("title") or f"WSP Microscope — {relative}")
+                top_k = int(body.get("top_k", 5))
+                capture = body.get("capture") or ["behavior"]
+                if isinstance(capture, str):
+                    capture = [item.strip() for item in capture.split(",") if item.strip()]
+                results = []
+                input_kinds = []
+                input_values = []
+                input_texts = []
+                if path.is_dir() and (path / "config.json").is_file():
+                    from .probe_hf import encode_text, load_hf_model, load_hf_tokenizer, probe_hf_model
+
+                    model = load_hf_model(path, device=str(body.get("device", "cpu")))
+                    tokenizer = None
+                    if any(isinstance(item, str) for item in inputs):
+                        tokenizer = load_hf_tokenizer(path)
+                    max_tokens = max(1, min(int(body.get("max_tokens", 64)), 256))
+                    for item in inputs:
+                        if isinstance(item, str):
+                            ids = encode_text(tokenizer, item, max_tokens=max_tokens)
+                            input_kinds.append("text")
+                            input_texts.append(item)
+                        else:
+                            ids = item
+                            input_kinds.append("tokens")
+                            input_texts.append(None)
+                        input_values.append(ids)
+                        results.append(
+                            probe_hf_model(
+                                model,
+                                ids,
+                                layers=body.get("layers"),
+                                heads=body.get("heads"),
+                                capture=capture,
+                                top_k=top_k,
+                                max_tokens=max_tokens,
+                                tokenizer=tokenizer,
+                            )
+                        )
+                    adapter = "hf"
+                else:
+                    bundle = _load_model(self.roots, root, relative)
+                    for item in inputs:
+                        input_kinds.append("vector")
+                        input_texts.append(None)
+                        results.append(
+                            probe_bundle(
+                                bundle,
+                                item,
+                                layers=body.get("layers"),
+                                capture=capture,
+                                activation=str(body.get("activation", "relu")),
+                                top_k=top_k,
+                                labels=body.get("labels"),
+                            )
+                        )
+                        input_values.append(results[-1].input)
+                    adapter = "numpy-mlp"
+
+                views = [
+                    view_from_probe(
+                        result,
+                        index=index,
+                        input_kind=input_kinds[index],
+                        input_values=input_values[index],
+                        text=input_texts[index],
+                        captures=capture,
+                    )
+                    for index, result in enumerate(results)
+                ]
+                data = build_microscope_data(
+                    adapter=adapter,
+                    fingerprint=results[0].model_fingerprint,
+                    architecture=results[0].architecture,
+                    views=views,
+                    title=title,
+                    source=relative,
+                    captures=capture,
+                    budget={"top_k": top_k, "views": len(views), "captures": capture},
+                    notes=["Generated by wsp serve; see /api/probe for raw results."],
+                )
+                html = build_microscope_html(data)
+                labs_dir = self.output_root / "labs"
+                labs_dir.mkdir(parents=True, exist_ok=True)
+                filename = f"microscope_{uuid.uuid4().hex}.html"
+                output_path = labs_dir / filename
+                output_path.write_text(html, encoding="utf-8")
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "url": f"/files?path=labs/{filename}",
+                        "path": str(output_path),
+                        "views": len(views),
+                        "adapter": adapter,
+                    },
                 )
                 return
             if route == "/api/probe-hf":

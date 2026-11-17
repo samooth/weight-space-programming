@@ -11,6 +11,7 @@ Supported input formats
 ``.pt/.pth/.bin`` PyTorch checkpoint (optional dependency)
 ``.npy``          a single tensor
 directory         a tree of ``.npy`` files, named by relative path
+                  or a Hugging Face checkpoint (config.json + safetensors shards)
 """
 
 from __future__ import annotations
@@ -121,6 +122,8 @@ def load_bundle(path: Path | str, unsafe_torch_load: bool = False) -> TensorBund
     if not p.exists():
         raise WspError(f"path not found: {p}")
     if p.is_dir():
+        if is_hf_checkpoint_dir(p):
+            return _load_hf_checkpoint(p)
         return _load_directory(p)
     suffix = p.suffix.lower()
     if suffix == ".npz":
@@ -232,6 +235,138 @@ def _load_safetensors(path: Path) -> TensorBundle:
             ) from exc
         tensors = OrderedDict((name, _torch_to_numpy(tensor)) for name, tensor in raw.items())
         return TensorBundle(tensors, metadata=metadata, source=str(path))
+
+
+# --- Hugging Face checkpoint resolution -------------------------------------
+
+HF_SAFETENSORS_INDEX = "model.safetensors.index.json"
+HF_TORCH_INDEX = "pytorch_model.bin.index.json"
+HF_SAFETENSORS_FILE = "model.safetensors"
+HF_TORCH_FILE = "pytorch_model.bin"
+
+
+def is_hf_checkpoint_dir(path: Path | str) -> bool:
+    """Return True if *path* looks like a local Hugging Face checkpoint.
+
+    A checkpoint directory has a ``config.json`` and at least one weight file
+    (a single safetensors/torch file or a sharded index with its shards).
+    """
+
+    p = Path(path).expanduser()
+    if not p.is_dir() or not (p / "config.json").is_file():
+        return False
+    for index_name in (HF_SAFETENSORS_INDEX, HF_TORCH_INDEX):
+        if (p / index_name).is_file():
+            return True
+    return any(
+        (p / name).is_file()
+        for name in (HF_SAFETENSORS_FILE, HF_TORCH_FILE)
+    )
+
+
+def _resolve_shard(root: Path, relative: str) -> Path:
+    """Resolve a shard path relative to *root*, rejecting path traversal."""
+
+    candidate = (root / relative).resolve()
+    root_resolved = root.resolve()
+    if candidate != root_resolved and root_resolved not in candidate.parents:
+        raise WspError(f"checkpoint shard escapes the model directory: {relative!r}")
+    return candidate
+
+
+def _read_hf_index(path: Path) -> Dict[str, str]:
+    """Read a Hugging Face weight map, preserving the declared tensor order."""
+
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise WspError(f"could not read checkpoint index {path}: {exc}") from exc
+    mapping = raw.get("weight_map") if isinstance(raw, dict) else None
+    if not isinstance(mapping, dict):
+        raise WspError(f"{path}: missing 'weight_map' object")
+    result: Dict[str, str] = OrderedDict()
+    for name, shard in mapping.items():
+        if not isinstance(shard, str) or not shard:
+            raise WspError(f"{path}: invalid shard for tensor {name!r}")
+        result[str(name)] = shard
+    return result
+
+
+def _load_hf_checkpoint(path: Path) -> TensorBundle:
+    """Load a local HF checkpoint, including sharded safetensors/torch weights.
+
+    No remote access is performed and no user code is executed. Shard paths are
+    resolved relative to the checkpoint directory and path traversal is rejected.
+    """
+
+    root = Path(path).expanduser()
+    metadata: Dict[str, Any] = {"format": "hf-checkpoint"}
+    config_path = root / "config.json"
+    if config_path.is_file():
+        try:
+            metadata["hf_config"] = to_jsonable(json.loads(config_path.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError):
+            metadata["hf_config"] = None
+
+    weight_map: Dict[str, str] = OrderedDict()
+    index_file: Optional[Path] = None
+    for index_name in (HF_SAFETENSORS_INDEX, HF_TORCH_INDEX):
+        candidate = root / index_name
+        if candidate.is_file():
+            weight_map = _read_hf_index(candidate)
+            index_file = candidate
+            break
+
+    tensors: "OrderedDict[str, np.ndarray]" = OrderedDict()
+
+    if index_file is not None:
+        metadata["hf_index"] = index_file.name
+        # Group tensor names by shard so each shard file is opened once.
+        shards: "OrderedDict[str, list]" = OrderedDict()
+        for name, shard in weight_map.items():
+            shards.setdefault(shard, []).append(name)
+        for shard_name, names in shards.items():
+            shard_path = _resolve_shard(root, shard_name)
+            if not shard_path.is_file():
+                raise WspError(f"checkpoint shard not found: {shard_path}")
+            if shard_path.suffix.lower() == ".safetensors":
+                part = _load_safetensors(shard_path)
+                for name in names:
+                    if name not in part.tensors:
+                        raise WspError(f"{shard_name}: tensor {name!r} referenced by the index is missing")
+                    tensors[name] = part.tensors[name]
+                if part.metadata and "shard_metadata" not in metadata:
+                    metadata["shard_metadata"] = to_jsonable(part.metadata)
+            elif shard_path.suffix.lower() in {".bin", ".pt", ".pth"}:
+                part = _load_torch(shard_path, unsafe=False)
+                for name in names:
+                    if name not in part.tensors:
+                        raise WspError(f"{shard_name}: tensor {name!r} referenced by the index is missing")
+                    tensors[name] = part.tensors[name]
+            else:
+                raise WspError(f"unsupported checkpoint shard format: {shard_path}")
+        # Preserve the exact order declared by the index, not shard grouping order.
+        tensors = OrderedDict((name, tensors[name]) for name in weight_map)
+    else:
+        single = None
+        for name in (HF_SAFETENSORS_FILE, HF_TORCH_FILE):
+            candidate = root / name
+            if candidate.is_file():
+                single = candidate
+                break
+        if single is None:
+            raise WspError(f"{root}: no Hugging Face weight file found")
+        if single.suffix.lower() == ".safetensors":
+            part = _load_safetensors(single)
+        else:
+            part = _load_torch(single, unsafe=False)
+        tensors = part.tensors
+        if part.metadata:
+            metadata["shard_metadata"] = to_jsonable(part.metadata)
+
+    if not tensors:
+        raise WspError(f"{root}: checkpoint contains no tensors")
+    return TensorBundle(tensors, metadata=metadata, source=str(root))
 
 
 def _load_json(path: Path) -> TensorBundle:

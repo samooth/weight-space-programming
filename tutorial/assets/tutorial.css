@@ -67,3 +67,23 @@ footer .container{display:flex;justify-content:space-between;flex-wrap:wrap;gap:
 body.deep-mode .deep-only{display:block}
 .mode-toggle{padding:8px 14px;border-radius:999px;border:1px solid var(--border);background:rgba(255,255,255,0.05);color:var(--muted);font-size:12px;cursor:pointer}
 .mode-toggle:hover{color:var(--text);background:rgba(255,255,255,0.09)}
+
+/* responsive and accessibility refinements */
+@media (max-width:760px){
+  .step-card{padding:16px;margin:14px 0}
+  .step-card .step-head{flex-wrap:wrap;gap:8px}
+  .step-card h3{font-size:16px}
+  .command-block{padding:12px;font-size:12px}
+  .command-block pre{font-size:11px;white-space:pre-wrap;word-break:break-word}
+  .lab-frame iframe{height:420px}
+  .checkpoint{padding:18px}
+  .session-nav{flex-direction:column}
+  .session-nav a{text-align:center}
+  .session-card{padding:16px}
+}
+@media (prefers-reduced-motion: reduce){
+  .session-card,.card,.btn,.navcta,.step-card{transition:none !important}
+  .session-card:hover,.card:hover{transform:none !important}
+}
+.quiz input,.quiz button,.hint-ladder button,.step-done-btn{min-height:38px}
+.feedback:empty{display:none}
