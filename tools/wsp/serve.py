@@ -365,6 +365,89 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
         finally:
             _unregister_events(q)
 
+    def _stream_compare(self, body: Dict[str, Any]) -> None:
+        """Stream a bounded A/B probe comparison as server-sent events."""
+
+        base_ref = body.get("base")
+        edited_ref = body.get("edited")
+        if not isinstance(base_ref, dict) or not isinstance(edited_ref, dict):
+            raise WspError("base and edited objects are required")
+        input_value = body.get("input")
+        if input_value is None:
+            raise WspError("input is required")
+        top_k = int(body.get("top_k", 5))
+        max_passes = body.get("max_passes")
+        base_bundle = _load_model(
+            self.roots, int(base_ref.get("root", 0)), _safe_relative(base_ref.get("path", ""))
+        )
+        edited_bundle = _load_model(
+            self.roots, int(edited_ref.get("root", 0)), _safe_relative(edited_ref.get("path", ""))
+        )
+
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+
+        def emit(event: str, payload: Any) -> None:
+            data = json.dumps(to_jsonable(payload), ensure_ascii=False)
+            self.wfile.write(f"event: {event}\ndata: {data}\n\n".encode("utf-8"))
+            self.wfile.flush()
+
+        try:
+            emit(
+                "start",
+                {
+                    "base_fingerprint": base_bundle.fingerprint(),
+                    "edited_fingerprint": edited_bundle.fingerprint(),
+                    "input": input_value,
+                    "max_passes": max_passes,
+                },
+            )
+            behaviors: Dict[str, Dict[str, Any]] = {}
+            for side, bundle in (("base", base_bundle), ("edited", edited_bundle)):
+                result = probe_bundle(
+                    bundle,
+                    input_value,
+                    capture=["behavior"],
+                    top_k=top_k,
+                    use_cache=False,
+                    max_passes=max_passes,
+                )
+                behavior = result.behavior
+                behaviors[side] = behavior
+                emit(
+                    side,
+                    {
+                        "predicted": behavior["predicted"],
+                        "predicted_label": behavior["predicted_label"],
+                        "entropy": behavior["entropy"],
+                        "margin": behavior["margin"],
+                        "top_k": behavior["top_k"],
+                        "budget_used": result.budget_used,
+                    },
+                )
+            emit(
+                "delta",
+                {
+                    "entropy": behaviors["edited"]["entropy"] - behaviors["base"]["entropy"],
+                    "margin": behaviors["edited"]["margin"] - behaviors["base"]["margin"],
+                    "prediction_changed": behaviors["edited"]["predicted"]
+                    != behaviors["base"]["predicted"],
+                },
+            )
+            emit("done", {"status": "ok"})
+            self.close_connection = True
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:
+            try:
+                emit("error", {"message": str(exc)})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
     def do_GET(self) -> None:
         self.request.settimeout(30)
         parsed = urllib.parse.urlsplit(self.path)
@@ -445,6 +528,9 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
         try:
             self._check_csrf()
             body = self._read_json()
+            if route == "/api/compare/stream":
+                self._stream_compare(body)
+                return
             if route == "/api/diff":
                 base = body.get("base")
                 edited = body.get("edited")
@@ -688,8 +774,9 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                         input_values.append(results[-1].input)
                     adapter = "numpy-mlp"
 
-                views = [
-                    view_from_probe(
+                views = []
+                for index, result in enumerate(results):
+                    view = view_from_probe(
                         result,
                         index=index,
                         input_kind=input_kinds[index],
@@ -697,8 +784,53 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                         text=input_texts[index],
                         captures=capture,
                     )
-                    for index, result in enumerate(results)
-                ]
+                    view["result"]["budget_used"] = result.budget_used
+                    views.append(view)
+
+                comparison = None
+                compare_ref = body.get("compare")
+                if isinstance(compare_ref, dict):
+                    if adapter != "numpy-mlp":
+                        raise WspError("microscope compare is only supported for weight bundles")
+                    edited_bundle = _load_model(
+                        self.roots,
+                        int(compare_ref.get("root", root)),
+                        _safe_relative(compare_ref.get("path", "")),
+                    )
+                    base_count = len(views)
+                    pairs = []
+                    for index in range(base_count):
+                        edited_result = probe_bundle(
+                            edited_bundle,
+                            input_values[index],
+                            capture=capture,
+                            top_k=top_k,
+                            use_cache=False,
+                            max_passes=body.get("max_passes"),
+                        )
+                        views[index]["pair"] = index
+                        views[index]["side"] = "base"
+                        views[index]["label"] = f"base · input {index + 1}"
+                        edited_view = view_from_probe(
+                            edited_result,
+                            index=len(views),
+                            input_kind=input_kinds[index],
+                            input_values=edited_result.input,
+                            captures=capture,
+                            label=f"edited · input {index + 1}",
+                        )
+                        edited_view["pair"] = index
+                        edited_view["side"] = "edited"
+                        edited_view["result"]["budget_used"] = edited_result.budget_used
+                        views.append(edited_view)
+                        pairs.append({"base": f"view-{index}", "edited": f"view-{len(views) - 1}"})
+                    comparison = {
+                        "enabled": True,
+                        "pairs": pairs,
+                        "base_source": relative,
+                        "edited_source": str(compare_ref.get("path", "")),
+                    }
+
                 data = build_microscope_data(
                     adapter=adapter,
                     fingerprint=results[0].model_fingerprint,
@@ -709,6 +841,7 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                     captures=capture,
                     budget={"top_k": top_k, "views": len(views), "captures": capture},
                     notes=["Generated by wsp serve; see /api/probe for raw results."],
+                    comparison=comparison,
                 )
                 html = build_microscope_html(data)
                 labs_dir = self.output_root / "labs"

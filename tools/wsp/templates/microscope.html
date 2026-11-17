@@ -335,6 +335,16 @@
     color: #6f4d10;
     font-size: 0.73rem;
   }
+  .comparison-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .comparison-side { padding: 0.6rem 0.7rem; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfc; }
+  .comparison-side.edited { border-color: #9bd4cb; background: #f6fbfa; }
+  .comparison-side h4 { margin: 0 0 0.4rem; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .comparison-row { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.16rem 0; font-size: 0.73rem; border-bottom: 1px solid #eef2f4; }
+  .comparison-row:last-child { border-bottom: 0; }
+  .comparison-row span:first-child { color: var(--faint); }
+  .comparison-row span:last-child { font-family: var(--mono); }
+  .comparison-note { margin-top: 0.55rem; color: var(--muted); font-size: 0.72rem; }
+  @media (max-width: 720px) { .comparison-grid { grid-template-columns: 1fr; } }
   .attention, .activations, .ablations { overflow: hidden; }
   .panel-section { padding: 0.55rem 0.85rem 0.9rem; }
   .attention-controls { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; padding: 0.55rem 0.85rem 0; }
@@ -465,6 +475,11 @@
       <div class="note-warning">
         Snapshot panels appear only when their data is captured. Attention, activations, logit lens and ablations are opt-in via --capture.
       </div>
+    </section>
+
+    <section class="panel" id="comparison-panel" hidden>
+      <div class="panel-head"><h2>A/B comparison</h2></div>
+      <div class="panel-section" id="comparison-body"></div>
     </section>
 
     <section class="panel attention" id="attention-panel" hidden>
@@ -613,7 +628,7 @@
     renderAll();
   }
 
-  function renderMeta() {
+  function renderMeta(view) {
     const host = $("meta");
     clear(host);
     const chips = [
@@ -621,6 +636,8 @@
       ["type", ARCH.type || "unknown"],
       ["fingerprint", shortFingerprint(MODEL.fingerprint)],
       ["views", VIEWS.length],
+      ["passes", (view.result && view.result.budget_used && view.result.budget_used.passes) || 0],
+      ["tokens", (view.result && view.result.budget_used && view.result.budget_used.tokens) || 0],
       ["captures", (DATA.meta.captures || []).join(", ") || "behavior"]
     ];
     chips.forEach(([label, value]) => {
@@ -845,13 +862,14 @@
   function renderAll() {
     const view = currentView();
     if (!view) return;
-    renderMeta();
+    renderMeta(view);
     renderInputs();
     renderModel();
     renderInput(view);
     renderPrediction(view);
     renderStats(view);
     renderTopK(view);
+    renderComparison(view);
     renderAttention(view);
     renderActivations(view);
     renderLogitLens(view);
@@ -1167,6 +1185,56 @@
         host.appendChild(canvas);
       }
     });
+  }
+
+  function renderComparison(view) {
+    const panel = $("comparison-panel");
+    const comparison = DATA.comparison || {};
+    if (!comparison.enabled || !Array.isArray(comparison.pairs) || !comparison.pairs.length) {
+      panel.hidden = true;
+      return;
+    }
+    const pair = comparison.pairs.find((item) => item.base === view.id || item.edited === view.id);
+    if (!pair) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const host = $("comparison-body");
+    clear(host);
+    const grid = document.createElement("div");
+    grid.className = "comparison-grid";
+    [pair.base, pair.edited].forEach((id, index) => {
+      const other = VIEWS.find((item) => item.id === id);
+      if (!other) return;
+      const behavior = (other.result && other.result.behavior) || {};
+      const top = Array.isArray(behavior.top_k) && behavior.top_k.length ? behavior.top_k[0] : null;
+      const budget = (other.result && other.result.budget_used) || {};
+      const box = document.createElement("div");
+      box.className = "comparison-side" + (index === 1 ? " edited" : "");
+      const title = document.createElement("h4");
+      title.textContent = index === 0 ? "base" : "edited";
+      box.appendChild(title);
+      const rows = [
+        ["prediction", behavior.predicted_label],
+        ["entropy", fmt(behavior.entropy)],
+        ["margin", fmt(behavior.margin)],
+        ["top-1 probability", top ? fmtPct(top.probability) : "n/a"],
+        ["passes", budget.passes !== undefined ? budget.passes : "n/a"],
+        ["tokens", budget.tokens !== undefined ? budget.tokens : "n/a"],
+      ];
+      rows.forEach(([label, value]) => {
+        const row = document.createElement("div");
+        row.className = "comparison-row";
+        row.appendChild(el("span", null, label));
+        row.appendChild(el("span", null, String(value)));
+        box.appendChild(row);
+      });
+      grid.appendChild(box);
+    });
+    host.appendChild(grid);
+    const note = document.createElement("div");
+    note.className = "comparison-note";
+    note.textContent = "Same input, same sampling settings. Only the weights differ. "
+      + "This is an intervention effect, not proof of causation.";
+    host.appendChild(note);
   }
 
   function exportView() {

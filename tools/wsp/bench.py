@@ -86,8 +86,9 @@ def builtin_tasks(examples: Optional[Path] = None) -> List[BenchTask]:
             checks=[
                 BenchCheck("predicted_label", "0"),
                 BenchCheck("output_dim", 2),
+                BenchCheck("passes_used", 1),
             ],
-            budget={"max_tokens": 1, "top_k": 2},
+            budget={"max_tokens": 1, "top_k": 2, "max_passes": 1},
         ),
         BenchTask(
             id="probe-twin-behavior",
@@ -95,8 +96,8 @@ def builtin_tasks(examples: Optional[Path] = None) -> List[BenchTask]:
             base=twin,
             input=[1.0, 0.0, -1.0],
             description="Run a bounded forward pass over the edited twin.",
-            checks=[BenchCheck("output_dim", 2)],
-            budget={"max_tokens": 1, "top_k": 2},
+            checks=[BenchCheck("output_dim", 2), BenchCheck("passes_used", 1)],
+            budget={"max_tokens": 1, "top_k": 2, "max_passes": 1},
         ),
     ]
 
@@ -195,7 +196,16 @@ def _observe(task: BenchTask) -> Dict[str, Any]:
         if task.input is None:
             raise WspError(f"task {task.id}: probe tasks need an 'input'")
         top_k = int(task.budget.get("top_k", 5))
-        result = probe_bundle(base, task.input, top_k=top_k, capture=["behavior"], use_cache=False)
+        result = probe_bundle(
+            base,
+            task.input,
+            top_k=top_k,
+            capture=["behavior"],
+            use_cache=False,
+            max_passes=task.budget.get("max_passes"),
+        )
+        observations["passes_used"] = int(result.budget_used.get("passes", 0))
+        observations["tokens_used"] = int(result.budget_used.get("tokens", 0))
         behavior = result.behavior
         observations["predicted"] = int(behavior["predicted"])
         observations["predicted_label"] = str(behavior["predicted_label"])

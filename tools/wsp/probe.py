@@ -68,6 +68,50 @@ class Ablation:
 
 
 @dataclass
+class ForwardBudget:
+    """Explicit budget for bounded forward passes.
+
+    A *pass* is one forward invocation of the model. *tokens* counts the input
+    elements consumed by those passes. The budget is a hard limit: exceeding it
+    raises ``WspError`` instead of silently running more computation.
+    """
+
+    max_passes: Optional[int] = None
+    max_tokens: Optional[int] = None
+    passes: int = 0
+    tokens: int = 0
+
+    def consume(self, *, passes: int = 1, tokens: int = 0) -> None:
+        if passes < 0 or tokens < 0:
+            raise WspError("budget consumption must be non-negative")
+        new_passes = self.passes + passes
+        new_tokens = self.tokens + tokens
+        if self.max_passes is not None and new_passes > int(self.max_passes):
+            raise WspError(
+                f"forward-pass budget exceeded: {new_passes} > {self.max_passes}"
+            )
+        if self.max_tokens is not None and new_tokens > int(self.max_tokens):
+            raise WspError(
+                f"token budget exceeded: {new_tokens} > {self.max_tokens}"
+            )
+        self.passes = new_passes
+        self.tokens = new_tokens
+
+    def to_dict(self) -> Dict[str, Any]:
+        return to_jsonable(
+            {
+                "max_passes": self.max_passes,
+                "max_tokens": self.max_tokens,
+                "passes": self.passes,
+                "tokens": self.tokens,
+                "remaining_passes": None
+                if self.max_passes is None
+                else max(0, int(self.max_passes) - self.passes),
+            }
+        )
+
+
+@dataclass
 class ProbeResult:
     """Serializable result of one forward pass (plus optional ablations)."""
 
@@ -84,6 +128,7 @@ class ProbeResult:
     logit_lens: List[Dict[str, Any]] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
     cache: Dict[str, Any] = field(default_factory=dict)
+    budget_used: Dict[str, Any] = field(default_factory=dict)
     created_utc: str = field(default_factory=utc_now)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -105,6 +150,7 @@ class ProbeResult:
                 "ablations": self.ablations,
                 "notes": self.notes,
                 "cache": self.cache,
+                "budget_used": self.budget_used,
             }
         )
 
@@ -576,6 +622,8 @@ def _cache_key(
     labels: Optional[Sequence[str]],
     ablations: Sequence[Ablation],
     max_capture_elements: int,
+    max_passes: Optional[int] = None,
+    max_tokens: Optional[int] = None,
 ) -> str:
     payload = {
         "fingerprint": fingerprint,
@@ -596,6 +644,8 @@ def _cache_key(
             for item in ablations
         ],
         "max_capture_elements": int(max_capture_elements),
+        "max_passes": max_passes,
+        "max_tokens": max_tokens,
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return "sha256:" + hashlib.sha256(encoded).hexdigest()
@@ -639,6 +689,8 @@ def probe_bundle(
     max_capture_elements: int = DEFAULT_MAX_CAPTURE_ELEMENTS,
     cache_dir: Optional[Path | str] = None,
     use_cache: bool = True,
+    max_passes: Optional[int] = None,
+    max_tokens: Optional[int] = None,
 ) -> ProbeResult:
     """Run a forward pass over an inferred NumPy MLP.
 
@@ -660,6 +712,7 @@ def probe_bundle(
         raise WspError("top_k must be at least 1")
     if int(max_capture_elements) < 1:
         raise WspError("max_capture_elements must be at least 1")
+    budget = ForwardBudget(max_passes=max_passes, max_tokens=max_tokens)
     if labels is not None:
         labels = [str(item) for item in labels]
         if len(labels) != model_layers[-1].output_dim:
@@ -683,6 +736,8 @@ def probe_bundle(
         labels,
         parsed_ablations,
         int(max_capture_elements),
+        max_passes,
+        max_tokens,
     )
     cache_info: Dict[str, Any] = {
         "enabled": bool(use_cache),
@@ -696,6 +751,7 @@ def probe_bundle(
             cached["cache"] = dict(cache_info, hit=True)
             return ProbeResult(**{key: value for key, value in cached.items() if key in ProbeResult.__dataclass_fields__})
 
+    budget.consume(passes=1 + len(parsed_ablations), tokens=int(input_vector.size) * (1 + len(parsed_ablations)))
     logits, captures = _forward(
         model_layers,
         input_vector,
@@ -788,6 +844,7 @@ def probe_bundle(
         ablations=ablation_payload,
         notes=notes,
         cache=cache_info,
+        budget_used=budget.to_dict(),
     )
     if use_cache:
         try:
@@ -805,6 +862,9 @@ def format_probe_text(result: ProbeResult) -> str:
     lines = [
         f"# probe: {architecture['type']} ({architecture['layer_count']} layers)",
         f"# fingerprint: {data['model_fingerprint']}",
+        "# budget: "
+        + f"{data.get('budget_used', {}).get('passes', 0)} passes / "
+        + f"{data.get('budget_used', {}).get('tokens', 0)} tokens",
         "# input: [" + ", ".join(f"{value:.6g}" for value in data["input"]) + "]",
         "",
         "## layers",

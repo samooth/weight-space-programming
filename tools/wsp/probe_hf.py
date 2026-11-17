@@ -21,6 +21,7 @@ import numpy as np
 from .errors import WspError
 from .probe import (
     DEFAULT_MAX_CAPTURE_ELEMENTS,
+    ForwardBudget,
     ProbeResult,
     _array_payload,
     _behavior,
@@ -475,6 +476,99 @@ def _with_head_zeroed(
         weight.data[:, start:end].copy_(original)
 
 
+def _parse_direction_ablations(
+    values: Any,
+    n_layers: int,
+) -> List[Tuple[str, int, str, np.ndarray, float]]:
+    """Parse ``direction:LAYER:MODULE:VECTOR[:STRENGTH]`` ablation specs."""
+
+    if values in (None, "", []):
+        return []
+    specs = [values] if isinstance(values, str) else list(values) if isinstance(values, (list, tuple)) else []
+    parsed: List[Tuple[str, int, str, np.ndarray, float]] = []
+    for raw in specs:
+        text = str(raw).strip()
+        parts = [part.strip() for part in text.split(":")]
+        if len(parts) not in (4, 5) or parts[0].lower() != "direction":
+            continue  # not a direction spec (head specs are parsed separately)
+        try:
+            layer = int(parts[1])
+        except ValueError as exc:
+            raise WspError(f"direction ablation layer must be an integer: {text!r}") from exc
+        if layer < 0 or layer >= n_layers:
+            raise WspError(f"direction ablation layer {layer} out of range (0..{n_layers - 1})")
+        module = parts[2]
+        if not module:
+            raise WspError(f"direction ablation module is required: {text!r}")
+        try:
+            vector = np.asarray([float(item) for item in parts[3].split(",") if item.strip()], dtype=np.float64)
+        except ValueError as exc:
+            raise WspError(f"direction ablation vector must be comma-separated numbers: {text!r}") from exc
+        if vector.size == 0 or not np.all(np.isfinite(vector)):
+            raise WspError(f"direction ablation vector must be finite and non-empty: {text!r}")
+        strength = 1.0
+        if len(parts) == 5:
+            try:
+                strength = float(parts[4])
+            except ValueError as exc:
+                raise WspError(f"direction ablation strength must be a number: {text!r}") from exc
+            if not np.isfinite(strength):
+                raise WspError(f"direction ablation strength must be finite: {text!r}")
+        parsed.append((text, layer, module, vector, strength))
+    return parsed
+
+
+def _find_projection(module: Any, pattern: str) -> Tuple[Any, Any]:
+    """Find a 2-D weight module whose name contains *pattern*."""
+
+    for name, child in module.named_modules():
+        if pattern not in name:
+            continue
+        weight = getattr(child, "weight", None)
+        if weight is None or not hasattr(weight, "data"):
+            continue
+        if len(weight.shape) == 2:
+            return child, weight
+    raise WspError(f"module containing {pattern!r} with a 2-D weight not found")
+
+
+def _with_direction_removed(
+    model: Any,
+    layer: int,
+    module_pattern: str,
+    vector: np.ndarray,
+    strength: float,
+    callback: Any,
+    torch: Any,
+) -> Any:
+    """Temporarily remove a direction from a module's output space."""
+
+    layers = _find_layers(model)
+    if layer >= len(layers):
+        raise WspError(f"direction ablation layer {layer} not found in model")
+    projection, weight = _find_projection(layers[layer], module_pattern)
+    rows = int(weight.shape[0])
+    cols = int(weight.shape[1])
+    matrix = np.asarray(weight.detach().float().cpu().numpy())
+    if vector.size == rows:
+        direction = vector / max(1e-12, float(np.linalg.norm(vector)))
+        delta_np = -float(strength) * np.outer(direction, direction @ matrix)
+    elif vector.size == cols:
+        direction = vector / max(1e-12, float(np.linalg.norm(vector)))
+        delta_np = -float(strength) * np.outer(matrix @ direction, direction)
+    else:
+        raise WspError(
+            f"direction ablation vector has {vector.size} elements; "
+            f"{module_pattern} expects {rows} (rows) or {cols} (columns)"
+        )
+    original = weight.data.clone()
+    try:
+        weight.data.add_(torch.as_tensor(delta_np, dtype=weight.dtype, device=weight.device))
+        return callback()
+    finally:
+        weight.data.copy_(original)
+
+
 def probe_hf_model(
     model: Any,
     input_ids: Any,
@@ -487,6 +581,7 @@ def probe_hf_model(
     ablations: Any = None,
     max_capture_elements: int = DEFAULT_MAX_CAPTURE_ELEMENTS,
     max_tokens: int = DEFAULT_MAX_TOKENS,
+    max_passes: Optional[int] = None,
     tokenizer: Any = None,
 ) -> ProbeResult:
     """Run one transformer forward pass with activations, attention and logit lens.
@@ -503,6 +598,10 @@ def probe_hf_model(
         raise WspError("top_k must be at least 1")
     if int(max_capture_elements) < 1:
         raise WspError("max_capture_elements must be at least 1")
+    budget = ForwardBudget(max_passes=max_passes, max_tokens=max_tokens)
+    raw_ablations = [ablations] if isinstance(ablations, str) else list(ablations or [])
+    head_specs = [item for item in raw_ablations if not str(item).strip().lower().startswith("direction:")]
+    direction_specs = [item for item in raw_ablations if str(item).strip().lower().startswith("direction:")]
     capture_kinds = _parse_capture(capture)
     need_attention = "attention" in capture_kinds
     if need_attention and hasattr(model, "set_attn_implementation"):
@@ -512,6 +611,7 @@ def probe_hf_model(
             # The model may already be configured in a way that cannot be changed.
             pass
 
+    budget.consume(passes=1 + len(head_specs) + len(direction_specs), tokens=len(ids) * (1 + len(head_specs) + len(direction_specs)))
     token_tensor = torch.tensor([ids], dtype=torch.long, device=_model_device(model))
     outputs = _forward(model, token_tensor, need_attention)
     hidden_states = getattr(outputs, "hidden_states", None)
@@ -616,7 +716,7 @@ def probe_hf_model(
             notes.append(f"logit lens unavailable: {exc}")
 
     ablation_payload: List[Dict[str, Any]] = []
-    for raw, layer, head in _parse_head_ablations(ablations, n_layers, n_heads):
+    for raw, layer, head in _parse_head_ablations(head_specs, n_layers, n_heads):
 
         def _run() -> np.ndarray:
             ablated = _forward(model, token_tensor, False)
@@ -638,6 +738,38 @@ def probe_hf_model(
                 "max_abs_delta": float(np.max(np.abs(delta))) if delta.size else 0.0,
                 "prediction": ablated_behavior["predicted"],
                 "prediction_label": ablated_behavior["predicted_label"],
+                "prediction_changed": bool(
+                    ablated_behavior["predicted"] != behavior["predicted"]
+                ),
+                "top_k": ablated_behavior["top_k"],
+            }
+        )
+
+    for raw, layer, module, vector, strength in _parse_direction_ablations(direction_specs, n_layers):
+
+        def _run() -> np.ndarray:
+            ablated = _forward(model, token_tensor, False)
+            return ablated.logits[0, -1].detach().float().cpu().numpy()
+
+        ablated_logits = _with_direction_removed(
+            model, layer, module, vector, strength, _run, torch
+        )
+        delta = ablated_logits - final_logits
+        ablated_behavior = _behavior_with_tokenizer(
+            ablated_logits, int(top_k), tokenizer, labels
+        )
+        ablation_payload.append(
+            {
+                "spec": raw,
+                "kind": "direction",
+                "layer": int(layer),
+                "module": module,
+                "strength": float(strength),
+                "delta_logits": to_jsonable(delta),
+                "delta_norm": float(np.linalg.norm(delta)),
+                "max_abs_delta": float(np.max(np.abs(delta))) if delta.size else 0.0,
+                "prediction": ablated_behavior["predicted"],
+                "prediction_label": ablated_behavior.get("predicted_label"),
                 "prediction_changed": bool(
                     ablated_behavior["predicted"] != behavior["predicted"]
                 ),
@@ -669,5 +801,6 @@ def probe_hf_model(
         ablations=ablation_payload,
         notes=notes,
         cache={"enabled": False, "hit": False, "key": None},
+        budget_used=budget.to_dict(),
         created_utc=utc_now(),
     )

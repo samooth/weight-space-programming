@@ -136,6 +136,7 @@ def build_microscope_data(
     captures: Sequence[str] = DEFAULT_CAPTURE,
     budget: Optional[Dict[str, Any]] = None,
     notes: Sequence[str] = (),
+    comparison: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Build the JSON payload embedded in the microscope page."""
 
@@ -167,6 +168,7 @@ def build_microscope_data(
         },
         "budget": budget or {},
         "views": list(views),
+        "comparison": comparison,
         "notes": [str(note) for note in notes],
         "verification": {"status": "not_run"},
     }

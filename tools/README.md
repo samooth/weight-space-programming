@@ -14,7 +14,7 @@ claiming that an edit works.
 
 ## Status
 
-- Version: `0.5.0`
+- Version: `0.6.0`
 - Python: `>=3.9`
 - Core dependency: `numpy`
 - Optional: `safetensors`, `torch`, `transformers` (`hf` extra)
@@ -164,9 +164,9 @@ with `weights_only=True`. Do not use it on untrusted files.
 | `explore PATH` | Self-contained interactive HTML explorer; optional edited twin. | `--out`, `--compare`, `--title`, `--top-k`, `--max-elements`, `--histogram-bins`, `--max-svd-elements` |
 | `probe PATH` | NumPy MLP forward pass: activations, logits, behavior and ablations. | `--input`, `--input-file`, `--layers`, `--capture`, `--activation`, `--ablate`, `--direction`, `--top-k`, `--json`, `--no-cache` |
 | `probe-hf DIR` | Optional transformer probe: attention, logit lens and head ablation. | `--text`, `--input-ids`, `--layers`, `--heads`, `--capture`, `--ablate-head`, `--device`, `--json` |
-| `microscope PATH` | Self-contained behavior snapshot: input selector, top-k logits, entropy, margin, JSON export. | `--out`, `--input`, `--text`, `--input-ids`, `--capture`, `--top-k`, `--labels`, `--layers`, `--heads`, `--max-tokens`, `--device` |
+| `microscope PATH` | Self-contained behavior snapshot or A/B comparison: input selector, top-k, entropy, margin, JSON export. | `--out`, `--input`, `--compare`, `--text`, `--input-ids`, `--capture`, `--top-k`, `--labels`, `--layers`, `--heads`, `--max-tokens`, `--max-passes`, `--device` |
 | `serve` | Localhost-only workbench server with lazy tensor slicing and edits. | `--allow-root`, `--host`, `--port`, `--output-root`, `--max-request-size` |
-| `audit PATH` | Verify a bundle against a manifest and budget limits. | `--manifest`, `--max-parameters`, `--max-bytes`, `--json`, `--out` |
+| `audit PATH` | Verify a bundle against a manifest, budget limits or a published tensor-hash manifest. | `--manifest`, `--against`, `--max-parameters`, `--max-bytes`, `--json`, `--out` |
 | `bench` | Run the WSP-Bench scripted baseline suite. | `--tasks`, `--reveal-hidden`, `--json`, `--out` |
 | `mcp` | Run a stdio MCP server exposing the WSP tools. | `--allow-root`, `--read-only`, `--allow-any` |
 | `fingerprint PATH` | Print the deterministic bundle hash. | none |
@@ -412,6 +412,12 @@ Implemented:
   path allowlists and an optional `--read-only` mode;
 - streaming renders (`wsp render --stream`) and `bench` (WSP-Bench scripted
   baseline suite with hidden checks).
+
+- H1-H6 of the WSP inspiration plan ([plan](../docs/15-inspiracion-plan.md)):
+  explicit forward-pass budgets, direction ablations on HF, bit-exact tensor
+  reconciliation (`audit --against`), a reproducible local case study
+  ([case](../docs/16-caso-wsp.md)), A/B microscope snapshots (`--compare`) and
+  a streaming comparison endpoint (`/api/compare/stream`).
 
 Planned, not implemented:
 

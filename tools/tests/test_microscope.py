@@ -300,6 +300,44 @@ class MicroscopeCliTests(unittest.TestCase):
             data = json.loads(out_path.read_text(encoding="utf-8").split('<script id="wsp-data" type="application/json">')[1].split("</script>")[0])
             self.assertFalse(data["views"][0]["result"]["cache"]["enabled"])
 
+    def test_mlp_cli_compare_ab(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            base_path = td_path / "base.npz"
+            edited_path = td_path / "edited.npz"
+            save_bundle(tiny_bundle(), base_path)
+            edited = tiny_bundle()
+            edited.tensors["layer2.bias"] = edited.tensors["layer2.bias"] * 0.0
+            save_bundle(edited, edited_path)
+            out_path = td_path / "ab.html"
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                code = main(
+                    [
+                        "microscope",
+                        str(base_path),
+                        "--compare",
+                        str(edited_path),
+                        "--input",
+                        "1,2,3",
+                        "--out",
+                        str(out_path),
+                        "--capture",
+                        "behavior",
+                        "--max-passes",
+                        "1",
+                        "--title",
+                        "A/B",
+                    ]
+                )
+            self.assertEqual(code, 0)
+            data = json.loads(out_path.read_text(encoding="utf-8").split('<script id="wsp-data" type="application/json">')[1].split("</script>")[0])
+            self.assertEqual(len(data["views"]), 2)
+            self.assertTrue(data["comparison"]["enabled"])
+            self.assertEqual(data["views"][0]["side"], "base")
+            self.assertEqual(data["views"][1]["side"], "edited")
+            self.assertEqual(data["views"][0]["result"]["budget_used"]["passes"], 1)
+
     def test_html_contains_input_selector_and_behavior(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)

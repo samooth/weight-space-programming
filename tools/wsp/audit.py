@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -177,6 +178,134 @@ def audit_bundle(
             },
         }
     )
+
+
+def tensor_hashes(bundle: TensorBundle) -> Dict[str, Dict[str, Any]]:
+    """Return SHA-256 digests for every tensor.
+
+    ``sha256`` covers name, shape, dtype and raw row-major bytes (the same
+    identity used by ``TensorBundle.fingerprint``). ``sha256_bytes`` covers only
+    the raw bytes, which is what published checkpoint manifests typically list.
+    """
+
+    result: Dict[str, Dict[str, Any]] = {}
+    for name, arr in bundle.tensors.items():
+        contiguous = np.ascontiguousarray(arr)
+        raw = contiguous.tobytes(order="C")
+        identity = hashlib.sha256()
+        identity.update(name.encode("utf-8"))
+        identity.update(b"\0")
+        identity.update(str(contiguous.shape).encode("ascii"))
+        identity.update(b"\0")
+        identity.update(str(contiguous.dtype).encode("ascii"))
+        identity.update(b"\0")
+        identity.update(raw)
+        result[name] = {
+            "sha256": "sha256:" + identity.hexdigest(),
+            "sha256_bytes": "sha256:" + hashlib.sha256(raw).hexdigest(),
+            "shape": list(contiguous.shape),
+            "dtype": str(contiguous.dtype),
+            "numel": int(contiguous.size),
+        }
+    return result
+
+
+def audit_against(
+    bundle: TensorBundle,
+    manifest: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Reconcile a bundle tensor-by-tensor against a published manifest.
+
+    The manifest may provide ``tensors`` as a list of objects with ``name`` and
+    ``sha256``/``sha256_bytes`` keys, or as a name -> hash mapping. Only the
+    hash keys present in the manifest are compared.
+    """
+
+    expected: Dict[str, Dict[str, Any]] = {}
+    raw_tensors = manifest.get("tensors")
+    if isinstance(raw_tensors, list):
+        for item in raw_tensors:
+            if isinstance(item, dict) and isinstance(item.get("name"), str):
+                expected[item["name"]] = item
+    elif isinstance(raw_tensors, dict):
+        for name, value in raw_tensors.items():
+            expected[str(name)] = {"sha256_bytes": value} if isinstance(value, str) else dict(value or {})
+    else:
+        raise WspError("manifest must contain a 'tensors' list or object")
+
+    if not expected:
+        raise WspError("manifest contains no tensor hashes")
+
+    current = tensor_hashes(bundle)
+    modified: List[Dict[str, Any]] = []
+    added: List[str] = []
+    removed: List[str] = []
+    missing_hash: List[str] = []
+
+    for name, hashes in expected.items():
+        if name not in current:
+            removed.append(name)
+            continue
+        compared = False
+        for key in ("sha256", "sha256_bytes"):
+            if key not in hashes or hashes[key] is None:
+                continue
+            compared = True
+            if str(hashes[key]) != str(current[name][key]):
+                modified.append(
+                    {
+                        "name": name,
+                        "field": key,
+                        "expected": hashes[key],
+                        "actual": current[name][key],
+                    }
+                )
+                break
+        if not compared:
+            missing_hash.append(name)
+
+    for name in current:
+        if name not in expected:
+            added.append(name)
+
+    passed = not modified and not added and not removed and not missing_hash
+    return to_jsonable(
+        {
+            "status": "pass" if passed else "fail",
+            "tool": "wsp-audit",
+            "version": __version__,
+            "created_utc": utc_now(),
+            "summary": {
+                "expected_tensors": len(expected),
+                "actual_tensors": len(current),
+                "modified": len(modified),
+                "added": len(added),
+                "removed": len(removed),
+                "missing_hash": len(missing_hash),
+            },
+            "modified": modified,
+            "added": added,
+            "removed": removed,
+            "missing_hash": missing_hash,
+        }
+    )
+
+
+def format_against_text(report: Dict[str, Any]) -> str:
+    summary = report["summary"]
+    lines = [
+        f"audit against manifest: {report['status']}",
+        f"tensors expected={summary['expected_tensors']} actual={summary['actual_tensors']} "
+        f"modified={summary['modified']} added={summary['added']} "
+        f"removed={summary['removed']} missing_hash={summary['missing_hash']}",
+    ]
+    for item in report["modified"]:
+        lines.append(f"  modified {item['name']} ({item['field']})")
+    for name in report["added"]:
+        lines.append(f"  added {name}")
+    for name in report["removed"]:
+        lines.append(f"  removed {name}")
+    return "\n".join(lines)
 
 
 def format_audit_text(report: Dict[str, Any]) -> str:

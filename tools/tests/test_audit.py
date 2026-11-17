@@ -18,7 +18,7 @@ sys.path.insert(0, str(TOOLS))
 from wsp.audit import audit_bundle, format_audit_text  # noqa: E402
 from wsp.cli import main  # noqa: E402
 from wsp.errors import WspError  # noqa: E402
-from wsp.io import TensorBundle, save_bundle  # noqa: E402
+from wsp.io import TensorBundle, load_bundle, save_bundle  # noqa: E402
 
 
 def tiny_bundle() -> TensorBundle:
@@ -116,6 +116,60 @@ class AuditCliTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(code, 0)
+
+
+class AuditAgainstTests(unittest.TestCase):
+    def test_tensor_hashes(self) -> None:
+        from wsp.audit import tensor_hashes
+
+        hashes = tensor_hashes(tiny_bundle())
+        self.assertEqual(len(hashes), 1)
+        self.assertTrue(hashes["w"]["sha256"].startswith("sha256:"))
+        self.assertTrue(hashes["w"]["sha256_bytes"].startswith("sha256:"))
+
+    def test_against_pass_and_modified(self) -> None:
+        from wsp.audit import audit_against, tensor_hashes
+
+        bundle = tiny_bundle()
+        hashes = tensor_hashes(bundle)
+        manifest = {"tensors": [{"name": "w", "sha256_bytes": hashes["w"]["sha256_bytes"]}]}
+        report = audit_against(bundle, manifest)
+        self.assertEqual(report["status"], "pass")
+        manifest["tensors"][0]["sha256_bytes"] = "sha256:0000"
+        report = audit_against(bundle, manifest)
+        self.assertEqual(report["status"], "fail")
+        self.assertEqual(report["summary"]["modified"], 1)
+
+    def test_against_added_removed(self) -> None:
+        from wsp.audit import audit_against, tensor_hashes
+
+        bundle = tiny_bundle()
+        hashes = tensor_hashes(bundle)
+        manifest = {"tensors": [{"name": "missing", "sha256_bytes": "sha256:x"}]}
+        report = audit_against(bundle, manifest)
+        self.assertEqual(report["status"], "fail")
+        self.assertIn("missing", report["removed"])
+        self.assertIn("w", report["added"])
+
+    def test_cli_against(self) -> None:
+        import json as _json
+
+        from wsp.audit import tensor_hashes
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bundle_path = root / "tiny.npz"
+            save_bundle(tiny_bundle(), bundle_path)
+            hashes = tensor_hashes(load_bundle(bundle_path))
+            against = root / "published.json"
+            against.write_text(
+                _json.dumps({"tensors": [{"name": "w", "sha256_bytes": hashes["w"]["sha256_bytes"]}]})
+            )
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                code = main(["audit", str(bundle_path), "--against", str(against), "--json"])
+            self.assertEqual(code, 0)
+            self.assertEqual(_json.loads(buffer.getvalue())["status"], "pass")
 
 
 if __name__ == "__main__":

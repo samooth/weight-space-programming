@@ -73,6 +73,44 @@ class ServeMicroscopeTests(unittest.TestCase):
         self.assertIn("Behavior", html)
         self.assertIn("wsp-data", html)
 
+    def test_microscope_compare_endpoint(self) -> None:
+        status, payload = self._post(
+            "/api/microscope",
+            {
+                "root": 0,
+                "path": "tiny.npz",
+                "inputs": [[1.0, 2.0, 3.0]],
+                "compare": {"root": 0, "path": "tiny.npz"},
+                "top_k": 2,
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["views"], 2)
+        html = Path(payload["path"]).read_text(encoding="utf-8")
+        self.assertIn("A/B comparison", html)
+
+    def test_compare_stream_endpoint(self) -> None:
+        data = json.dumps(
+            {
+                "base": {"root": 0, "path": "tiny.npz"},
+                "edited": {"root": 0, "path": "tiny.npz"},
+                "input": [1.0, 2.0, 3.0],
+                "max_passes": 1,
+            }
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json", "X-CSRF-Token": self.server.csrf_token}
+        request = urllib.request.Request(
+            self.base + "/api/compare/stream", data=data, headers=headers, method="POST"
+        )
+        with urllib.request.urlopen(request) as response:
+            self.assertEqual(response.status, 200)
+            body = response.read().decode("utf-8")
+        self.assertIn("event: start", body)
+        self.assertIn("event: base", body)
+        self.assertIn("event: edited", body)
+        self.assertIn("event: delta", body)
+        self.assertIn("event: done", body)
+
     def test_tutorial_labs_endpoint(self) -> None:
         status, payload = self._post(
             "/api/tutorial/labs",

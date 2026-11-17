@@ -356,6 +356,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
         max_capture_elements=args.max_capture_elements,
         cache_dir=args.cache_dir,
         use_cache=not args.no_cache,
+        max_passes=args.max_passes,
     )
     if args.json:
         _output(args, "", result.to_dict())
@@ -382,9 +383,10 @@ def cmd_probe_hf(args: argparse.Namespace) -> int:
         heads=args.heads,
         capture=args.capture,
         top_k=args.top_k,
-        ablations=args.ablate_head,
+        ablations=list(args.ablate_head or []) + list(args.ablate_direction or []),
         max_capture_elements=args.max_capture_elements,
         max_tokens=args.max_tokens,
+        max_passes=args.max_passes,
         tokenizer=tokenizer,
     )
     if args.json:
@@ -480,7 +482,7 @@ def cmd_microscope(args: argparse.Namespace) -> int:
                 tokenizer = None
 
         model = load_hf_model(path, device=args.device)
-        ablations = list(args.ablate_head or [])
+        ablations = list(args.ablate_head or []) + list(args.ablate_direction or [])
         layers = args.layers
         heads = args.heads
         max_tokens = int(args.max_tokens)
@@ -499,6 +501,7 @@ def cmd_microscope(args: argparse.Namespace) -> int:
                 ablations=ablations,
                 max_capture_elements=max_capture,
                 max_tokens=max_tokens,
+                max_passes=args.max_passes,
                 tokenizer=tokenizer,
                 labels=labels,
             )
@@ -513,6 +516,7 @@ def cmd_microscope(args: argparse.Namespace) -> int:
                 label=_short_microscope_label(text) or f"text {index + 1}",
                 captures=captures,
             )
+            view["result"]["budget_used"] = result.budget_used
             views.append(view)
 
         for index, spec in enumerate(token_specs):
@@ -527,6 +531,7 @@ def cmd_microscope(args: argparse.Namespace) -> int:
                 ablations=ablations,
                 max_capture_elements=max_capture,
                 max_tokens=max_tokens,
+                max_passes=args.max_passes,
                 tokenizer=tokenizer,
                 labels=labels,
             )
@@ -540,6 +545,7 @@ def cmd_microscope(args: argparse.Namespace) -> int:
                 label=f"tokens {index + 1}",
                 captures=captures,
             )
+            view["result"]["budget_used"] = result.budget_used
             views.append(view)
     else:
         from .probe import parse_input, probe_bundle
@@ -561,6 +567,7 @@ def cmd_microscope(args: argparse.Namespace) -> int:
                 max_capture_elements=max_capture,
                 cache_dir=cache_dir,
                 use_cache=use_cache,
+                max_passes=args.max_passes,
             )
             if first_result is None:
                 first_result = result
@@ -572,10 +579,59 @@ def cmd_microscope(args: argparse.Namespace) -> int:
                 label=f"input {index + 1}",
                 captures=captures,
             )
+            view["result"]["budget_used"] = result.budget_used
             views.append(view)
 
     if first_result is None:  # pragma: no cover - validated above
         raise WspError("no microscope views were produced")
+
+    comparison = None
+    compare_value = getattr(args, "compare", None)
+    if compare_value:
+        if is_hf:
+            raise WspError("--compare is currently supported only for weight bundles")
+        from .probe import parse_input as _parse_microscope_input
+
+        compare_path = Path(compare_value).expanduser()
+        edited_bundle = _load(compare_value, args.unsafe_torch_load)
+        base_count = len(views)
+        pairs = []
+        for index in range(base_count):
+            result = probe_bundle(
+                edited_bundle,
+                _parse_microscope_input(inputs[index]),
+                layers=args.layers,
+                capture=captures,
+                activation=args.activation,
+                top_k=top_k,
+                labels=labels,
+                max_capture_elements=max_capture,
+                cache_dir=cache_dir,
+                use_cache=use_cache,
+                max_passes=args.max_passes,
+            )
+            views[index]["pair"] = index
+            views[index]["side"] = "base"
+            views[index]["label"] = f"base · input {index + 1}"
+            edited_view = view_from_probe(
+                result,
+                index=len(views),
+                input_kind="vector",
+                input_values=result.input,
+                label=f"edited · input {index + 1}",
+                captures=captures,
+            )
+            edited_view["pair"] = index
+            edited_view["side"] = "edited"
+            edited_view["result"]["budget_used"] = result.budget_used
+            views.append(edited_view)
+            pairs.append({"base": f"view-{index}", "edited": f"view-{len(views) - 1}"})
+        comparison = {
+            "enabled": True,
+            "pairs": pairs,
+            "base_source": path.name,
+            "edited_source": compare_path.name,
+        }
 
     title = args.title or f"WSP Microscope — {path.name}"
     budget: Dict[str, Any] = {
@@ -606,6 +662,7 @@ def cmd_microscope(args: argparse.Namespace) -> int:
         captures=captures,
         budget=budget,
         notes=notes,
+        comparison=comparison,
     )
     output = write_microscope(data, args.out)
     print(f"wrote {output} ({len(views)} view{'s' if len(views) != 1 else ''})")
@@ -658,6 +715,23 @@ def cmd_audit(args: argparse.Namespace) -> int:
             raise WspError(f"manifest not found: {manifest_path}") from exc
         except _json.JSONDecodeError as exc:
             raise WspError(f"invalid JSON in {manifest_path}: {exc}") from exc
+    if getattr(args, "against", None):
+        from .audit import audit_against, format_against_text
+
+        against_path = Path(args.against).expanduser()
+        try:
+            against = json.loads(against_path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise WspError(f"manifest not found: {against_path}") from exc
+        except json.JSONDecodeError as exc:
+            raise WspError(f"invalid JSON in {against_path}: {exc}") from exc
+        report = audit_against(bundle, against)
+        if args.json:
+            _output(args, "", report)
+        else:
+            _output(args, format_against_text(report), None)
+        return 0 if report["status"] == "pass" else 1
+
     report = audit_bundle(
         bundle,
         manifest=manifest,
@@ -840,6 +914,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--direction", help="direction vector file for direction ablation")
     p.add_argument("--max-capture-elements", type=int, default=200_000)
+    p.add_argument("--max-passes", type=int, help="maximum number of forward passes")
     p.add_argument("--cache-dir", help="probe cache directory (default: ~/.cache/wsp/probe)")
     p.add_argument("--no-cache", action="store_true")
     p.add_argument("--json", action="store_true")
@@ -869,8 +944,16 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SPEC",
         help="head:LAYER:HEAD; zero one attention head's output projection (repeatable)",
     )
+    p.add_argument(
+        "--ablate-direction",
+        action="append",
+        default=[],
+        metavar="SPEC",
+        help="direction:LAYER:MODULE:VECTOR[:STRENGTH]; remove a direction from a 2-D weight (repeatable)",
+    )
     p.add_argument("--max-tokens", type=int, default=64)
     p.add_argument("--max-capture-elements", type=int, default=200_000)
+    p.add_argument("--max-passes", type=int, help="maximum number of forward passes")
     p.add_argument("--device", default="cpu")
     p.add_argument("--json", action="store_true")
     p.add_argument("--out", help="write output to this path")
@@ -884,6 +967,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("path", help="weight bundle path or Hugging Face model directory")
     p.add_argument("--out", required=True, help="output HTML path")
     p.add_argument("--title")
+    p.add_argument("--compare", help="edited bundle for a side-by-side A/B snapshot (MLP bundles)")
     p.add_argument(
         "--capture",
         default="behavior",
@@ -896,6 +980,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--heads", help="comma-separated attention head indices")
     p.add_argument("--max-tokens", type=int, default=64, help="maximum tokens for text inputs")
     p.add_argument("--max-capture-elements", type=int, default=200_000)
+    p.add_argument("--max-passes", type=int, help="maximum number of forward passes")
     p.add_argument("--device", default="cpu", choices=["cpu", "cuda"])
     p.add_argument(
         "--activation",
@@ -933,6 +1018,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SPEC",
         help="head:LAYER:HEAD ablation for a Hugging Face model (repeatable)",
     )
+    p.add_argument(
+        "--ablate-direction",
+        action="append",
+        default=[],
+        metavar="SPEC",
+        help="direction:LAYER:MODULE:VECTOR[:STRENGTH] ablation (repeatable)",
+    )
     p.set_defaults(func=cmd_microscope)
 
     p = sub.add_parser("mcp", help="run a stdio MCP server exposing WSP tools")
@@ -957,6 +1049,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("audit", parents=[loader], help="verify a bundle's manifest, budgets and reproducibility")
     p.add_argument("path")
     p.add_argument("--manifest", help="manifest JSON to verify against")
+    p.add_argument("--against", help="published tensor-hash manifest for bit-exact reconciliation")
     p.add_argument("--max-parameters", type=int, help="maximum allowed total parameters")
     p.add_argument("--max-bytes", type=int, help="maximum allowed total bytes")
     p.add_argument("--json", action="store_true")

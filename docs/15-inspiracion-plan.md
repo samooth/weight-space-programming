@@ -1,6 +1,6 @@
 # Plan: cerrar brechas frente a WSP (Sparks / demo)
 
-Estado: **propuesta**. Inspiración: [blog](https://rikiyat.github.io/blog/weight-space-programming/),
+Estado: **H1-H6 implementados** (v0.6.0). Inspiración: [blog](https://rikiyat.github.io/blog/weight-space-programming/),
 [checkpoint editado](https://huggingface.co/RikiyaT/Qwen3.5-0.8B-weight-space-programming) y
 [demo A/B](https://huggingface.co/spaces/ML-Intern-lab/weight-space-programming-demo).
 
