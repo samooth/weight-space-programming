@@ -53,10 +53,11 @@ class GlossaryTests(unittest.TestCase):
         html = PAGE.read_text(encoding="utf-8")
         raw = html.split('<script id="wsp-glossary" type="application/json">')[1].split("</script>")[0]
         data = json.loads(raw)
-        self.assertEqual(len(data["es"]["basico"]), 19)
-        self.assertEqual(len(data["es"]["intermedio"]), 22)
-        self.assertEqual(len(data["en"]["intro"]), 19)
-        self.assertEqual(len(data["en"]["intermediate"]), 22)
+        source = render_glosario.parse_glossary(SOURCE.read_text(encoding="utf-8"))
+        for lang, levels in source.items():
+            for level, items in levels.items():
+                self.assertEqual(len(data[lang][level]), len(items), f"{lang}/{level}")
+                self.assertGreater(len(items), 30, f"{lang}/{level}")
 
     def test_renderer_is_reproducible(self) -> None:
         before = PAGE.read_text(encoding="utf-8")
@@ -82,7 +83,8 @@ class GlossaryTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("Weight-Space Programming glossary", result.stdout)
-            self.assertIn("22 / 22 terms", result.stdout)
+            count = len(render_glosario.parse_glossary(SOURCE.read_text(encoding="utf-8"))["en"]["intermediate"])
+            self.assertIn(f"{count} / {count} terms", result.stdout)
             self.assertIn("Jacobian", result.stdout)
 
 

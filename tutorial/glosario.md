@@ -126,6 +126,96 @@ campos `- Corto:`, `- Explicación:`, `- Ejemplo:`, `- En WSP:`.
 - Explicación: Si haces un edit y la conducta cambia, puede ser casualidad. Un control repite el experimento con un cambio sin sentido (aleatorio), permutado o trivial. Si el efecto aparece también en el control, no hay evidencia.
 - Ejemplo: Dar un placebo a un grupo para comparar con el medicamento.
 - En WSP: Controles aleatorio, de permutación y baseline solo-output.
+### Vector
+- Corto: Una lista ordenada de números que describe una dirección o una señal.
+- Explicación: Un vector puede representar una imagen pequeña, una palabra convertida a números o la entrada de una neurona. Lo importante es su orden: cambiar la posición de un número cambia el significado.
+- Ejemplo: Las coordenadas (x, y) de un punto son un vector de dos números.
+- En WSP: Las direcciones que eliminamos con un edit son vectores.
+
+### Tensor
+- Corto: Un contenedor de números con una forma determinada; puede ser un vector, una matriz o algo de más dimensiones.
+- Explicación: "Tensor" es el nombre general para estos contenedores. Un vector es un tensor de 1 dimensión, una matriz de 2, y una pila de matrices de 3. Los pesos de un modelo se guardan como tensores.
+- Ejemplo: Una matriz de 4 filas y 3 columnas es un tensor de forma 4×3.
+- En WSP: `wsp manifest` lista todos los tensores del modelo.
+
+### Forma (shape)
+- Corto: Los tamaños de cada dimensión de un tensor.
+- Explicación: La forma dice cuántas filas, columnas o capas tiene un tensor. Dos tensores con distinta forma no se pueden combinar directamente. Por eso la forma es una de las primeras cosas que se revisa.
+- Ejemplo: Una matriz 4×3 tiene forma [4, 3].
+- En WSP: El fingerprint incluye la forma de cada tensor.
+
+### Tipo de dato (dtype)
+- Corto: El formato en que se guardan los números de un tensor.
+- Explicación: No es lo mismo guardar un número con 32 bits que con 16: cambia la precisión y la memoria. Algunos formatos también permiten números complejos. El tipo aparece junto a la forma en cualquier inspección.
+- Ejemplo: float32 usa más memoria que bfloat16, pero conserva más decimales.
+- En WSP: `wsp audit` compara dtypes para detectar cambios inesperados.
+
+### Entrada (input)
+- Corto: Los datos que le das al modelo para que produzca una respuesta.
+- Explicación: Pueden ser números, ids de tokens o una imagen convertida a números. La entrada es la única cosa que cambia entre dos pruebas controladas: si quieres comparar dos modelos, debes usar exactamente la misma entrada.
+- Ejemplo: La frase "¿Cuánto es 2+2?" es la entrada de una pregunta.
+- En WSP: Cada view del microscopio guarda su entrada.
+
+### Salida (output)
+- Corto: Lo que el modelo produce después de procesar la entrada.
+- Explicación: La salida pueden ser logits, una etiqueta, una frase o una imagen. No siempre es la respuesta final: a veces es una puntuación intermedia que otro sistema interpreta.
+- Ejemplo: Una lista de probabilidades para cada posible respuesta.
+- En WSP: Comparamos la salida del modelo base y del editado.
+
+### Función de activación
+- Corto: Una regla sencilla que decide cuánto aporta cada neurona.
+- Explicación: Después de sumar señales, la neurona aplica esta función. Algunas dejan pasar valores positivos y cortan los negativos (ReLU); otras comprimen todo en un rango pequeño. Sin ella, una red profunda se comportaría como una sola capa.
+- Ejemplo: ReLU convierte -3 en 0 y deja 2 como 2.
+- En WSP: Al calcular el Jacobiano usamos la derivada de esta función.
+
+### Softmax
+- Corto: Una operación que convierte logits en probabilidades que suman 1.
+- Explicación: Softmax realza el logit más grande y reduce los demás, devolviendo una distribución de probabilidades. No cambia el orden de las opciones, pero hace visible la confianza del modelo.
+- Ejemplo: Logits [2, 1] se convierten en aproximadamente [0,73; 0,27].
+- En WSP: La probabilidad mostrada en el panel de comportamiento viene de softmax.
+
+### Etiqueta (label)
+- Corto: El nombre que se da a una posible respuesta o clase.
+- Explicación: Un modelo produce números; las etiquetas son los nombres que los humanos asignamos a esos números. Si no hay etiquetas, el microscopio muestra solo el índice de la clase.
+- Ejemplo: La clase 0 puede etiquetarse como "gato" y la 1 como "perro".
+- En WSP: `--labels` reemplaza los índices por nombres legibles.
+
+### Exactitud (accuracy)
+- Corto: El porcentaje de respuestas correctas sobre un conjunto de pruebas.
+- Explicación: Es la métrica más conocida, pero no lo es todo: puede esconder fallos graves o estar inflada por clases fáciles. Siempre conviene mirar también ejemplos concretos y otras métricas.
+- Ejemplo: Acertar 48 de 50 preguntas da 96% de exactitud.
+- En WSP: Los benchmarks reportan exactitud junto al porcentaje de respuestas truncadas.
+
+### Conjunto de prueba
+- Corto: Ejemplos reservados que no se usaron para elegir o ajustar el edit.
+- Explicación: Si evalúas con los mismos ejemplos que usaste para decidir el cambio, puedes engañarte a ti mismo. El conjunto de prueba debe quedar intacto hasta el final.
+- Ejemplo: Guardar una parte del examen para el día de la evaluación.
+- En WSP: Separa los prompts de práctica de los de verificación.
+
+### Semilla (seed)
+- Corto: Un número que hace que la aleatoriedad sea repetible.
+- Explicación: Con la misma semilla, un modelo muestrea exactamente los mismos tokens. Sin ella, dos ejecuciones pueden dar resultados distintos aunque todo lo demás sea igual.
+- Ejemplo: Fijar la semilla para que dos personas obtengan el mismo resultado.
+- En WSP: El protocolo del paper usa seed 0.
+
+### Presupuesto
+- Corto: Un límite declarado de recursos permitidos para un experimento.
+- Explicación: Puede contar pasadas, tokens, capas o elementos capturados. Un presupuesto visible evita que un método gane solo por usar más cómputo y hace comparables dos resultados.
+- Ejemplo: "Máximo 50 pasadas y 64 tokens".
+- En WSP: Cada probe guarda su `budget_used`.
+
+### Mapa de calor (heatmap)
+- Corto: Una imagen donde el color representa el valor de cada número.
+- Explicación: Permite ver patrones que en una tabla de números serían invisibles: filas intensas, columnas vacías, simetrías. Siempre debe indicarse la escala de colores.
+- Ejemplo: Una matriz donde rojo significa valor alto y azul valor bajo.
+- En WSP: Pesos, atención y Jacobianas se muestran como heatmaps.
+
+### Reproducibilidad
+- Corto: La capacidad de repetir un experimento y obtener el mismo resultado.
+- Explicación: Requiere guardar los pesos, la entrada, los parámetros, la semilla y el código exacto. Sin esos elementos, un número reportado no se puede verificar.
+- Ejemplo: Que otra persona pueda abrir tu HTML y ver las mismas métricas.
+- En WSP: Manifiestos, fingerprints y artefactos en `tools/artifacts/`.
+
 
 ---
 
@@ -261,7 +351,115 @@ campos `- Corto:`, `- Explicación:`, `- Ejemplo:`, `- En WSP:`.
 - Corto: Cuando un modelo memoriza los ejemplos de práctica pero falla en otros nuevos.
 - Explicación: Un edit puede "arreglar" los inputs con los que se probó sin mejorar realmente la capacidad. Por eso hay que separar ejemplos de práctica y de evaluación.
 - Ejemplo: Aprender las respuestas de un examen anterior en vez de aprender la materia.
-- En WSP: Las ablaciones se prueban en varios inputs antes de报告 Conclusions.
+- En WSP: Las ablaciones se prueban en varios inputs antes de sacar conclusiones.
+### Gradiente
+- Corto: La dirección y magnitud en la que cambia una función al mover sus parámetros.
+- Explicación: Durante el entrenamiento, el gradiente indica cómo mover cada peso para reducir el error. En WSP no optimizamos con gradientes, pero sí los usamos como herramienta de análisis para entender sensibilidad local.
+- Ejemplo: Una flecha que dice "sube este peso 0,01 para reducir el error".
+- En WSP: El Jacobiano es una matriz de gradientes de la salida respecto a la entrada.
+
+### Retropropagación
+- Corto: El algoritmo que calcula gradientes capa por capa, desde la salida hacia atrás.
+- Explicación: Aplica la regla de la cadena para propagar el error hacia los pesos internos. Es el corazón del entrenamiento clásico. WSP no la usa para entrenar, pero la teoría detrás del Jacobiano es la misma.
+- Ejemplo: Repartir la culpa del error entre las capas que contribuyeron.
+- En WSP: Nuestro Jacobiano analítico usa la regla de la cadena hacia delante.
+
+### Función de pérdida
+- Corto: Una fórmula que mide qué tan mal está funcionando el modelo.
+- Explicación: Compara la salida con la respuesta esperada y devuelve un número: menor es mejor. Define qué significa "equivocarse" para ese entrenamiento.
+- Ejemplo: Entropía cruzada entre la respuesta predicha y la correcta.
+- En WSP: No minimizamos pérdida; medimos entropía y margen como diagnóstico.
+
+### Optimizador
+- Corto: El procedimiento que usa los gradientes para actualizar los pesos durante el entrenamiento.
+- Explicación: Adam y Muon son ejemplos. Deciden cuánto mover cada peso en cada paso. WSP sustituye ese proceso por decisiones humanas o de un agente que edita directamente.
+- Ejemplo: Un piloto automático que ajusta el volumen de cada canal.
+- En WSP: Nuestro "optimizador" es el criterio del operador, con presupuesto explícito.
+
+### Tasa de aprendizaje
+- Corto: El tamaño del paso con el que se ajustan los pesos durante el entrenamiento.
+- Explicación: Muy grande puede destruir lo aprendido; muy pequeño hace que el entrenamiento no avance. Es un hiperparámetro clásico que WSP evita al hacer edits explícitos.
+- Ejemplo: Mover un dial de milímetro en milímetro, no de golpe.
+- En WSP: El análogo sería la magnitud `strength` de un edit.
+
+### Lote (batch)
+- Corto: Un grupo de ejemplos que se procesan juntos en una pasada.
+- Explicación: Procesar varios ejemplos a la vez aprovecha mejor la GPU. El tamaño del lote afecta la velocidad y el ruido de los gradientes. En WSP los batches suelen ser pequeños por el presupuesto de pasadas.
+- Ejemplo: Corregir 64 ejercicios a la vez en lugar de uno por uno.
+- En WSP: `batch_size` aparece en los protocolos de evaluación.
+
+### Embedding
+- Corto: Una representación vectorial de una palabra, token o elemento.
+- Explicación: Convierte símbolos discretos en números que el modelo puede operar. Los embeddings aprenden a colocar elementos similares cerca en el espacio vectorial.
+- Ejemplo: "rey" y "reina" suelen tener vectores parecidos.
+- En WSP: Congelar embeddings evita que un diff se explique solo por cambios superficiales de entrada.
+
+### Codificación posicional
+- Corto: Información añadida a los tokens para que el modelo sepa su orden.
+- Explicación: Sin ella, el modelo no distingue "perro muerde hombre" de "hombre muerde perro". Puede ser fija o aprendida, y se suma a los embeddings.
+- Ejemplo: Numerar las palabras de una frase según su posición.
+- En WSP: Explica por qué una ablación puede depender de la posición del token.
+
+### Atención causal
+- Corto: Atención que solo puede mirar tokens anteriores, no futuros.
+- Explicación: Es la máscara usada en modelos de lenguaje autorregresivos: al predecir el token siguiente, el modelo no debe "hacer trampa" mirando la respuesta. Por eso los mapas son triangulares.
+- Ejemplo: Leer una frase de izquierda a derecha sin adelantarte.
+- En WSP: Los mapas de atención del microscopio respetan esta máscara.
+
+### Caché KV
+- Corto: Un almacenamiento temporal de claves y valores de atención ya calculados.
+- Explicación: Evita recomputar todo el historial al generar cada token nuevo. Acelera la inferencia pero introduce estado: dos ejecuciones con distinta caché pueden diferir.
+- Ejemplo: Guardar los apuntes de las páginas ya leídas.
+- En WSP: Cada probe es independiente: no reutilizamos caché entre vistas.
+
+### Normalización de capa
+- Corto: Una operación que reescala las activaciones para estabilizar la red.
+- Explicación: Ajusta la media y la varianza de las activaciones antes de seguir. Reduce la sensibilidad a la escala y facilita el entrenamiento. En modelos grandes aparece como `ln_1`, `ln_2` o RMSNorm.
+- Ejemplo: Ajustar el volumen de cada capa para que ninguna domine.
+- En WSP: Es uno de los tensores que aparecen en el panel de pesos.
+
+### down_proj
+- Corto: La matriz final de un bloque MLP que devuelve la señal al ancho del modelo.
+- Explicación: En muchos transformers, el MLP ensancha la señal y luego la reduce con `down_proj`. El experimento original eliminó una dirección justo en las columnas de salida de este tensor en dos capas.
+- Ejemplo: Un embudo que recoge muchas señales y las devuelve al canal principal.
+- En WSP: Nuestro spec `direction:LAYER:down_proj:...` apunta a este tensor.
+
+### Cabeza de inducción
+- Corto: Una cabeza de atención que copia texto visto antes en la secuencia.
+- Explicación: Detecta un patrón del tipo "tot ... tot" y predice lo que sigue ("al"). Es un mecanismo conocido de modelos pequeños. Aparecer en los pesos se puede inferir sin ejecutar el modelo.
+- Ejemplo: Completar "tot" con "al" porque ya viste "total".
+- En WSP: El blog original la encontró leyendo pesos, sin forward passes.
+
+### Autovalores y autovectores
+- Corto: Pares que describen en qué direcciones una matriz solo escala un vector.
+- Explicación: Si `A·v = λ·v`, entonces `v` es un autovector y `λ` su autovalor. En análisis de sensibilidad, los autovectores de JᵀJ indican direcciones de máxima y mínima ganancia.
+- Ejemplo: Estirar un elástico:algunas direcciones se alargan mucho y otras nada.
+- En WSP: Base de `wsp jspace --suggest`.
+
+### Rango de una matriz
+- Corto: Cuántas filas o columnas son realmente independientes.
+- Explicación: Una matriz de 100×100 puede tener rango 3 si casi todas sus filas son combinación de otras tres. El rango mide cuánta información distinta puede transportar.
+- Ejemplo: Tres colores básicos pueden producir muchos tonos, pero el rango sigue siendo tres.
+- En WSP: Comparamos rango y rango efectivo en el espectrograma.
+
+### Checkpoint
+- Corto: Una copia guardada de un modelo en un momento dado.
+- Explicación: Incluye los pesos y, a veces, metadatos del entrenamiento. Es la unidad que se descarga, se edita y se compara. Un checkpoint puede estar en un archivo o repartido en varios.
+- Ejemplo: Guardar el juego exacto en el punto donde lo dejaste.
+- En WSP: `load_bundle` reconoce checkpoints de Hugging Face con índice de shards.
+
+### Fragmento (shard)
+- Corto: Uno de los archivos en los que se divide un modelo grande.
+- Explicación: Ningún archivo contiene todos los pesos; un índice indica qué tensor está en cada fragmento. Esto permite descargar y cargar modelos grandes por partes.
+- Ejemplo: Un diccionario repartido en varios tomos con un índice maestro.
+- En WSP: Validamos que las rutas de los shards no salgan del directorio permitido.
+
+### Dispositivo (device)
+- Corto: El hardware donde se ejecuta el modelo: CPU o GPU.
+- Explicación: La GPU acelera cálculos grandes; la CPU funciona en cualquier máquina. Cambiar de dispositivo no cambia los pesos, pero puede cambiar ligeramente los resultados por precisión numérica.
+- Ejemplo: Conducir en ciudad (CPU) o en autopista (GPU).
+- En WSP: `--device cpu|cuda` es explícito y por defecto es CPU.
+
 
 ---
 
@@ -380,6 +578,96 @@ campos `- Corto:`, `- Explicación:`, `- Ejemplo:`, `- En WSP:`.
 - Explanation: If you make an edit and behavior changes, it might be luck. A control repeats the experiment with a meaningless, permuted or trivial change. If the effect also appears in the control, you have no evidence.
 - Example: Giving a placebo to a comparison group.
 - In WSP: Random, permutation and output-only baseline controls.
+### Vector
+- Short: An ordered list of numbers describing a direction or a signal.
+- Explanation: A vector can represent a small image, a word converted to numbers, or a neuron's input. Order matters: moving one number to another position changes the meaning.
+- Example: The (x, y) coordinates of a point form a two-number vector.
+- In WSP: The directions we remove with an edit are vectors.
+
+### Tensor
+- Short: A container of numbers with a defined shape; it can be a vector, a matrix, or something with more dimensions.
+- Explanation: "Tensor" is the general name for these containers. A vector is a 1-D tensor, a matrix is 2-D, and a stack of matrices is 3-D. Model weights are stored as tensors.
+- Example: A 4-row, 3-column matrix is a tensor with shape 4×3.
+- In WSP: `wsp manifest` lists every tensor in the model.
+
+### Shape
+- Short: The sizes of each dimension of a tensor.
+- Explanation: The shape says how many rows, columns or layers a tensor has. Two tensors with different shapes cannot be combined directly, which is why shape is one of the first things to inspect.
+- Example: A 4×3 matrix has shape [4, 3].
+- In WSP: The fingerprint includes the shape of every tensor.
+
+### Dtype
+- Short: The format used to store a tensor's numbers.
+- Explanation: Storing a number with 32 bits is not the same as using 16: precision and memory change. Some formats also allow complex numbers. The dtype appears next to the shape in any inspection.
+- Example: float32 uses more memory than bfloat16 but keeps more decimals.
+- In WSP: `wsp audit` compares dtypes to catch unexpected changes.
+
+### Input
+- Short: The data you give the model to produce an answer.
+- Explanation: It can be numbers, token ids or an image converted to numbers. The input is the only thing that changes between two controlled tests: comparing two models requires exactly the same input.
+- Example: The sentence "What is 2+2?" is the input to a question.
+- In WSP: Every microscope view stores its input.
+
+### Output
+- Short: What the model produces after processing the input.
+- Explanation: The output can be logits, a label, a sentence or an image. It is not always the final answer: sometimes it is an intermediate score that another system interprets.
+- Example: A list of probabilities for each possible answer.
+- In WSP: We compare the base and edited model outputs on the same input.
+
+### Activation function
+- Short: A simple rule that decides how much each neuron contributes.
+- Explanation: After summing signals, the neuron applies this function. Some keep positive values and cut negatives (ReLU); others compress everything into a small range. Without it, a deep network would behave like a single layer.
+- Example: ReLU turns -3 into 0 and leaves 2 as 2.
+- In WSP: The Jacobian uses the derivative of this function.
+
+### Softmax
+- Short: An operation that turns logits into probabilities that sum to 1.
+- Explanation: Softmax boosts the largest logit and shrinks the others, returning a probability distribution. It does not change the order of options, but it makes confidence visible.
+- Example: Logits [2, 1] become roughly [0.73, 0.27].
+- In WSP: The probability shown in the behavior panel comes from softmax.
+
+### Label
+- Short: The name given to a possible answer or class.
+- Explanation: A model produces numbers; labels are the human names we assign to those numbers. Without labels, the microscope shows only the class index.
+- Example: Class 0 can be labelled "cat" and class 1 "dog".
+- In WSP: `--labels` replaces indices with readable names.
+
+### Accuracy
+- Short: The percentage of correct answers on a test set.
+- Explanation: It is the best-known metric but not the whole story: it can hide serious failures or be inflated by easy cases. Always look at concrete examples and other metrics too.
+- Example: Getting 48 out of 50 questions right gives 96% accuracy.
+- In WSP: Benchmarks report accuracy alongside the share of truncated answers.
+
+### Test set
+- Short: Examples reserved and not used when choosing or tuning the edit.
+- Explanation: If you evaluate on the same examples you used to decide the change, you can fool yourself. The test set stays untouched until the end.
+- Example: Saving part of the exam for evaluation day.
+- In WSP: Keep practice prompts separate from verification prompts.
+
+### Seed
+- Short: A number that makes randomness repeatable.
+- Explanation: With the same seed, a model samples exactly the same tokens. Without it, two runs can differ even when everything else is identical.
+- Example: Fixing the seed so two people get the same result.
+- In WSP: The original protocol uses seed 0.
+
+### Budget
+- Short: A declared limit on the resources allowed for an experiment.
+- Explanation: It can count passes, tokens, layers or captured elements. A visible budget prevents a method from winning just by using more compute and makes two results comparable.
+- Example: "At most 50 passes and 64 tokens".
+- In WSP: Every probe stores its `budget_used`.
+
+### Heatmap
+- Short: An image where colour represents the value of each number.
+- Explanation: It reveals patterns that would be invisible in a table of numbers: intense rows, empty columns, symmetries. The colour scale must always be stated.
+- Example: A matrix where red means high value and blue means low.
+- In WSP: Weights, attention and Jacobians are shown as heatmaps.
+
+### Reproducibility
+- Short: The ability to repeat an experiment and get the same result.
+- Explanation: It requires saving the weights, input, parameters, seed and exact code. Without those, a reported number cannot be verified.
+- Example: Another person opening your HTML and seeing the same metrics.
+- In WSP: Manifests, fingerprints and artifacts in `tools/artifacts/`.
+
 
 ---
 
@@ -516,3 +804,111 @@ campos `- Corto:`, `- Explicación:`, `- Ejemplo:`, `- En WSP:`.
 - Explanation: An edit may "fix" the inputs it was tested on without improving real capability. That is why practice and evaluation inputs must be separated.
 - Example: Memorizing last year's exam answers instead of learning the subject.
 - In WSP: Ablations are tested on several inputs before drawing conclusions.
+### Gradient
+- Short: The direction and magnitude in which a function changes when its parameters move.
+- Explanation: During training, the gradient tells how to move each weight to reduce error. WSP does not optimize with gradients, but uses them as an analysis tool for local sensitivity.
+- Example: An arrow saying "raise this weight by 0.01 to reduce the error".
+- In WSP: The Jacobian is a matrix of output-to-input gradients.
+
+### Backpropagation
+- Short: The algorithm that computes gradients layer by layer, from output back to input.
+- Explanation: It applies the chain rule to spread error toward internal weights. It is the heart of classic training. WSP does not train with it, but the mathematics behind the Jacobian is the same.
+- Example: Distributing the blame for an error among the responsible layers.
+- In WSP: Our analytic Jacobian uses the chain rule in the forward direction.
+
+### Loss function
+- Short: A formula that measures how badly the model is performing.
+- Explanation: It compares the output with the expected answer and returns one number: lower is better. It defines what "being wrong" means for that training run.
+- Example: Cross-entropy between the predicted and correct answer.
+- In WSP: We do not minimize loss; we measure entropy and margin as diagnostics.
+
+### Optimizer
+- Short: The procedure that uses gradients to update weights during training.
+- Explanation: Adam and Muon are examples. They decide how far to move each weight per step. WSP replaces that process with a human or agent making explicit edits.
+- Example: An autopilot adjusting the volume of every channel.
+- In WSP: Our "optimizer" is the operator's judgement, with an explicit budget.
+
+### Learning rate
+- Short: The step size used to adjust weights during training.
+- Explanation: Too large can destroy what was learned; too small makes training stall. It is a classic hyperparameter that WSP avoids by making explicit edits.
+- Example: Turning a dial millimetre by millimetre instead of all at once.
+- In WSP: The analogue is the `strength` of an edit.
+
+### Batch
+- Short: A group of examples processed together in one pass.
+- Explanation: Processing several examples at once uses GPUs better. Batch size affects speed and gradient noise. WSP batches are usually small because of the pass budget.
+- Example: Marking 64 exercises at once instead of one by one.
+- In WSP: `batch_size` appears in evaluation protocols.
+
+### Embedding
+- Short: A vector representation of a word, token or item.
+- Explanation: It turns discrete symbols into numbers the model can operate on. Embeddings learn to place similar items close together in vector space.
+- Example: "king" and "queen" usually have similar vectors.
+- In WSP: Freezing embeddings prevents a diff from being explained only by superficial input changes.
+
+### Positional encoding
+- Short: Information added to tokens so the model knows their order.
+- Explanation: Without it, the model cannot distinguish "dog bites man" from "man bites dog". It can be fixed or learned, and is added to the embeddings.
+- Example: Numbering the words of a sentence by position.
+- In WSP: It explains why an ablation may depend on token position.
+
+### Causal attention
+- Short: Attention that can only look at earlier tokens, never future ones.
+- Explanation: It is the mask used in autoregressive language models: when predicting the next token, the model must not "cheat" by looking at the answer. Maps are therefore triangular.
+- Example: Reading a sentence left to right without skipping ahead.
+- In WSP: Attention maps in the microscope respect this mask.
+
+### KV cache
+- Short: A temporary store of attention keys and values already computed.
+- Explanation: It avoids recomputing the whole history for every new token. It speeds up inference but introduces state: two runs with different caches can differ.
+- Example: Keeping notes of pages you already read.
+- In WSP: Each probe is independent: no cache is reused between views.
+
+### Layer normalization
+- Short: An operation that rescales activations to stabilize the network.
+- Explanation: It adjusts the mean and variance of activations before moving on. It reduces sensitivity to scale and helps training. Large models call it `ln_1`, `ln_2` or RMSNorm.
+- Example: Adjusting each layer's volume so none dominates.
+- In WSP: It is one of the tensors shown in the weights panel.
+
+### down_proj
+- Short: The final matrix of an MLP block that returns the signal to the model width.
+- Explanation: In many transformers, the MLP widens the signal and then reduces it with `down_proj`. The original experiment removed a direction from the output columns of this tensor in two layers.
+- Example: A funnel that gathers many signals and returns them to the main channel.
+- In WSP: The spec `direction:LAYER:down_proj:...` targets this tensor.
+
+### Induction head
+- Short: An attention head that copies text seen earlier in the sequence.
+- Explanation: It detects a pattern like "tot ... tot" and predicts what follows ("al"). It is a known mechanism in small models and can be inferred from weights without running the model.
+- Example: Completing "tot" with "al" because you already saw "total".
+- In WSP: The original blog found these by reading weights, with no forward passes.
+
+### Eigenvalues and eigenvectors
+- Short: Pairs describing directions in which a matrix only scales a vector.
+- Explanation: If `A·v = λ·v`, then `v` is an eigenvector and `λ` its eigenvalue. In sensitivity analysis, eigenvectors of JᵀJ mark directions of maximum and minimum gain.
+- Example: Stretching an elastic band: some directions lengthen a lot, others not at all.
+- In WSP: The basis of `wsp jspace --suggest`.
+
+### Matrix rank
+- Short: How many rows or columns of a matrix are genuinely independent.
+- Explanation: A 100×100 matrix can have rank 3 if almost every row is a combination of three others. Rank measures how much distinct information can pass through.
+- Example: Three primary colours can make many shades, but the rank is still three.
+- In WSP: We compare rank and effective rank in the spectrogram.
+
+### Checkpoint
+- Short: A saved copy of a model at a given moment.
+- Explanation: It includes the weights and sometimes training metadata. It is the unit that is downloaded, edited and compared. A checkpoint may be one file or several shards.
+- Example: Saving a game exactly where you left it.
+- In WSP: `load_bundle` recognizes Hugging Face checkpoints with a shard index.
+
+### Shard
+- Short: One of the files a large model is split into.
+- Explanation: No single file holds all weights; an index says which tensor lives in which shard. This allows large models to be downloaded and loaded in parts.
+- Example: A dictionary split into several volumes with a master index.
+- In WSP: We verify that shard paths do not escape the allowed directory.
+
+### Device
+- Short: The hardware where the model runs: CPU or GPU.
+- Explanation: A GPU accelerates large computations; a CPU works anywhere. Changing device does not change the weights, but may slightly change results due to numerical precision.
+- Example: Driving in the city (CPU) or on a highway (GPU).
+- In WSP: `--device cpu|cuda` is explicit and defaults to CPU.
+
