@@ -167,8 +167,8 @@
     <div class="card reveal" style="max-width:520px">
       <h3 style="margin-bottom:8px">Validación local</h3>
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">Sube un <code>*.view.json</code> exportado del explorador para comprobar su fingerprint.</p>
-      <input type="file" id="valfile" accept="application/json" />
-      <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateFingerprint('valfile','sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda','valfb')">Validar</button>
+      <label class="sr-only" for="valfile">Archivo JSON del explorador</label><input type="file" id="valfile" accept="application/json" />
+      <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateFingerprint('valfile','valfb')">Validar</button>
       <div id="valfb" class="feedback" aria-live="polite"></div>
     </div>
     <div class="card reveal" style="max-width:520px">

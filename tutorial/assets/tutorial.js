@@ -134,16 +134,26 @@
     const stepId = stepCard ? stepCard.getAttribute('data-step') : (location.pathname);
     const btns = ladder.querySelectorAll('button[data-hint]');
     btns.forEach(btn=>{
+      const hintKey = stepId + ':hint' + btn.getAttribute('data-hint');
+      const p0 = loadProgress();
+      if (p0.hints && p0.hints[hintKey]){
+        btn.disabled = true;
+        btn.textContent = 'Pista usada';
+      }
       btn.addEventListener('click', ()=>{
         const lvl = btn.getAttribute('data-hint');
         const hint = ladder.querySelector('.hint[data-level="'+lvl+'"]');
         if (hint) hint.classList.add('show');
+        btn.disabled = true;
+        btn.textContent = 'Pista usada';
         const p = loadProgress();
         if (!p.hints) p.hints = {};
-        p.hints[stepId] = (p.hints[stepId]||0) + 1;
-        saveProgress(p);
-        updateScore();
-        updateMetrics();
+        if (!p.hints[hintKey]){
+          p.hints[hintKey] = true;
+          saveProgress(p);
+          updateScore();
+          updateMetrics();
+        }
       });
     });
   });
@@ -163,6 +173,14 @@
 
   // --- step completion ---
   const STORAGE_KEY = 'wsp-tutorial-progress';
+  const WSP_EXPECTED_FINGERPRINT = 'sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda';
+  const SESSION_STEP_IDS = {
+    s1: ['s1-step1','s1-step2','s1-step3','s1-quiz','s1-pred','s1-guide','s1-step5'],
+    s2: ['s2-step1','s2-step2','s2-quiz1','s2-pred','s2-guide','s2-step3','s2-step4','s2-step5'],
+    s3: ['s3-step1','s3-step2','s3-quiz','s3-step3','s3-step4','s3-step5','s3-step6','s3-pred','s3-guide'],
+    s4: ['s4-step1','s4-step2','s4-step3','s4-quiz','s4-pred','s4-step5','s4-step6','s4-guide']
+  };
+  const SESSION_CHECKPOINT = { s1:'s1-guide', s2:'s2-guide', s3:'s3-guide' };
   function loadProgress(){
     try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}'); }catch(e){ return {}; }
   }
@@ -177,16 +195,16 @@
         if (st) st.textContent = 'completado';
       }
     });
-    // hub progress bars
+    // hub progress bars: progress lives in localStorage, not in the hub DOM
     document.querySelectorAll('[data-session-progress]').forEach(bar=>{
       const sid = bar.getAttribute('data-session-progress');
-      const steps = document.querySelectorAll('[data-step^="'+sid+'-"]');
+      const steps = SESSION_STEP_IDS[sid] || [];
       if (!steps.length) return;
-      const done = Array.from(steps).filter(s=>loadProgress()[s.getAttribute('data-step')]).length;
+      const done = steps.filter(id=>p[id]===true).length;
       const pct = Math.round(done/steps.length*100);
       bar.style.width = pct+'%';
       const label = document.querySelector('[data-session-label="'+sid+'"]');
-      if (label) label.textContent = pct+'% completado';
+      if (label) label.textContent = pct+'% completado ('+done+'/'+steps.length+')';
     });
   }
   document.querySelectorAll('.step-done-btn').forEach(btn=>{
@@ -199,11 +217,13 @@
       saveProgress(p);
       updateStepUI();
       updateMetrics();
+      updateScore();
       btn.textContent = 'Hecho ✓';
       btn.disabled = true;
     });
   });
   updateStepUI();
+  window.wspRefresh = function(){ updateStepUI(); updateMetrics(); updateScore(); };
 
   function updateMetrics(){
     const p = loadProgress();
@@ -232,18 +252,15 @@
   // --- progressive unlocking ---
   (function(){
     const p = loadProgress();
-    const s1required = ['s1-step1','s1-step2','s1-step3'];
-    const s1done = s1required.every(k=>p[k]===true);
+    const s1done = p[SESSION_CHECKPOINT.s1]===true;
     const s2 = document.getElementById('session-s2');
     if (s2 && !s1done){ s2.classList.add('locked'); s2.setAttribute('aria-disabled','true'); s2.href = '#'; }
 
-    const s2required = ['s2-step1','s2-step2','s2-step3','s2-step4','s2-step5'];
-    const s2done = s2required.every(k=>p[k]===true);
+    const s2done = p[SESSION_CHECKPOINT.s2]===true;
     const s3 = document.getElementById('session-s3');
     if (s3 && !s2done){ s3.classList.add('locked'); s3.setAttribute('aria-disabled','true'); s3.href = '#'; }
 
-    const s3required = ['s3-step1','s3-step2','s3-step3'];
-    const s3done = s3required.every(k=>p[k]===true);
+    const s3done = p[SESSION_CHECKPOINT.s3]===true;
     const s4 = document.getElementById('session-s4');
     if (s4 && !s3done){ s4.classList.add('locked'); s4.setAttribute('aria-disabled','true'); s4.href = '#'; }
   })();
@@ -268,7 +285,20 @@
   });
 
   // --- client-side validation ---
-  window.validateFingerprint = function(inputId, expected, feedbackId){
+  // Pure extractors kept separate so the export formats can be tested directly.
+  window.wspExtractFingerprint = function(data){
+    return (data.meta && data.meta.fingerprint)
+      || (data.model && data.model.fingerprint)
+      || data.fingerprint;
+  };
+  window.wspExtractChanged = function(data){
+    const cmp = data.compare || {};
+    if (cmp.changed_params !== undefined) return cmp.changed_params;
+    return cmp.summary ? cmp.summary.changed_params : null;
+  };
+
+  window.validateFingerprint = function(inputId, feedbackId, expected){
+    const expectedValue = expected || WSP_EXPECTED_FINGERPRINT;
     const input = document.getElementById(inputId);
     const fb = document.getElementById(feedbackId);
     if (!input || !input.files || !input.files.length){ if(fb){fb.textContent='Selecciona un archivo.';fb.className='feedback bad';} return; }
@@ -276,10 +306,10 @@
     reader.onload = function(e){
       try{
         const data = JSON.parse(e.target.result);
-        const fp = (data.meta && data.meta.fingerprint) || data.fingerprint;
+        const fp = window.wspExtractFingerprint(data);
         if (fb){
-          if (fp === expected){ fb.textContent='Fingerprint válido.'; fb.className='feedback ok'; }
-          else { fb.textContent='No coincide. Esperado: '+expected; fb.className='feedback bad'; }
+          if (fp === expectedValue){ fb.textContent='Fingerprint válido.'; fb.className='feedback ok'; }
+          else { fb.textContent='No coincide. Esperado: '+expectedValue; fb.className='feedback bad'; }
         }
       }catch(err){
         if (fb){ fb.textContent='JSON inválido.'; fb.className='feedback bad'; }
@@ -296,7 +326,7 @@
     reader.onload = function(e){
       try{
         const data = JSON.parse(e.target.result);
-        const changed = data.compare && data.compare.summary ? data.compare.summary.changed_params : null;
+        const changed = window.wspExtractChanged(data);
         if (fb){
           if (changed === expected){ fb.textContent='Cambios validados: '+changed; fb.className='feedback ok'; }
           else { fb.textContent='Esperado '+expected+', encontrado '+changed; fb.className='feedback bad'; }

@@ -9,6 +9,11 @@ Serie de sesiones iniciáticas para aprender a leer, comparar y editar pesos de 
 3. [Tercera sesión: controles y baselines](03-tercera-sesion.md) · [web](sessions/03-controles.html)
 4. [Cuarta sesión: tarea sintética](04-cuarta-sesion.md) · [web](sessions/04-tarea-sintetica.html)
 
+> Nota de despliegue: si el servidor sirve los `.md` como
+> `application/octet-stream` (descarga), configura el tipo MIME en el servidor,
+> por ejemplo `AddType text/markdown .md` en Apache. Es configuración del host,
+> no del HTML.
+
 ## Despliegue
 
 Publicar el tutorial en un servidor propio:

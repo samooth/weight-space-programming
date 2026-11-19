@@ -37,6 +37,7 @@
   </div>
 </section>
 
+<h2 class="sr-only">Contenido de la sesión</h2>
 <section>
   <div class="container">
     <div class="step-card" data-step="s2-step1">
@@ -47,7 +48,7 @@
       </div>
       <p>Pon a cero la primera fila de <code>layer1.weight</code>.</p>
       <div class="deep-only">
-        <p style="color:var(--muted);font-size:13px;margin-top:8px">Modo profundo: scale con factor 0.0 en una fila produce un delta de rango 1 y 3 parámetros cambiados.</p>
+        <p style="color:var(--muted);font-size:13px;margin-top:8px">Modo profundo: el diff separa <em>qué</em> cambió de <em>cuánto</em> cambió. Predice el número antes de ejecutar el validador.</p>
       </div>
       <div class="command-block">
         <button class="copy-btn">Copiar</button>
@@ -77,7 +78,7 @@
         <button data-hint="3">Pista 3</button>
         <div class="hint" data-level="1">Debes ver 3 parámetros cambiados en un solo tensor.</div>
         <div class="hint" data-level="2">El delta debe tener rango 1 y las columnas todas afectadas.</div>
-        <div class="hint" data-level="3">El tensor editado es <code>layer2.weight</code>. Busca el mayor <code>delta_norm</code>.</div>
+        <div class="hint" data-level="3">El tensor editado es <code>layer1.weight</code>. Busca el mayor <code>delta_norm</code>.</div>
       </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
@@ -85,7 +86,7 @@
     <div class="quiz" data-step="s2-quiz1">
       <h3 style="margin-bottom:8px">Mini-check</h3>
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Cuántos parámetros cambiaron en el gemelo?</p>
-      <input id="q2" placeholder="número" />
+      <label class="sr-only" for="q2">Número de parámetros cambiados</label><input id="q2" placeholder="número" />
       <button onclick="wspQuiz('q2',3,'q2fb')">Comprobar</button>
       <div id="q2fb" class="feedback" aria-live="polite"></div>
     </div>
@@ -93,7 +94,7 @@
     <div class="quiz" data-step="s2-pred">
       <h3 style="margin-bottom:8px">Predicción antes de revelar</h3>
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Qué tensor cambió en el gemelo? Escribe el nombre exacto.</p>
-      <input id="pred1" placeholder="tensor" />
+      <label class="sr-only" for="pred1">Predicción</label><input id="pred1" placeholder="tensor" />
       <button onclick="checkPrediction()">Comprobar</button>
       <div id="pred1fb" class="feedback" aria-live="polite"></div>
     </div>
@@ -139,7 +140,7 @@
       <p>Quita una dirección de salida.</p>
       <div class="command-block">
         <button class="copy-btn">Copiar</button>
-        <pre>printf '1 0 0 0\n' > artifacts/direction.txt
+        <pre>printf '1 1 0 0\n' > artifacts/direction.txt
 python -m wsp edit examples/tiny_mlp.json \
   --op project_out \
   --tensor layer1.weight \
@@ -179,7 +180,7 @@ python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_projected.npz</pre>
     <div class="card reveal" style="max-width:520px;margin:18px 0">
       <h3 style="margin-bottom:8px">Validación de cambios</h3>
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">Sube un <code>*.view.json</code> del laboratorio comparado para verificar changed_params.</p>
-      <input type="file" id="valchanged" accept="application/json" />
+      <label class="sr-only" for="valchanged">Archivo view.json del explorador</label><input type="file" id="valchanged" accept="application/json" />
       <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateChanged('valchanged',1,'valchangedfb')">Validar</button>
       <div id="valchangedfb" class="feedback" aria-live="polite"></div>
     </div>
@@ -237,6 +238,7 @@ function checkPrediction(){
     fb.className='feedback ok';
     document.getElementById('lab').style.display='block';
     try{ const pr=JSON.parse(localStorage.getItem('wsp-tutorial-progress')||'{}'); pr['s2-pred']=true; localStorage.setItem('wsp-tutorial-progress',JSON.stringify(pr)); }catch(e){}
+    if (window.wspRefresh) window.wspRefresh();
   } else {
     fb.textContent='No. Revisa el diff y vuelve a intentar.';
     fb.className='feedback bad';

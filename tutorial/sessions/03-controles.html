@@ -37,6 +37,7 @@
   </div>
 </section>
 
+<h2 class="sr-only">Contenido de la sesión</h2>
 <section>
   <div class="container">
     <div class="step-card" data-step="s3-step1">
@@ -91,7 +92,7 @@ python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_baseline.npz
     <div class="quiz" data-step="s3-quiz">
       <h3 style="margin-bottom:8px">Mini-check</h3>
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Qué control separa estructura de artefacto?</p>
-      <input id="q3" placeholder="respuesta" />
+      <label class="sr-only" for="q3">Control que separa estructura de artefacto</label><input id="q3" placeholder="respuesta" />
       <button onclick="wspQuiz('q3',['permutacion','permutación'],'q3fb')">Comprobar</button>
       <div id="q3fb" class="feedback" aria-live="polite"></div>
     </div>
@@ -181,8 +182,8 @@ python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_baseline.npz
     <div class="quiz" data-step="s3-pred">
       <h3 style="margin-bottom:8px">Predicción antes de revelar</h3>
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Qué control distingue un edit real de un artefacto?</p>
-      <input id="pred3" placeholder="control" />
-      <button onclick="wspQuiz('pred3',['permutacion','permutación','control aleatorio'],'pred3fb')">Comprobar</button>
+      <label class="sr-only" for="pred3">Nombre del control</label><input id="pred3" placeholder="control" />
+      <button onclick="wspQuiz('pred3',['permutacion','permutación'],'pred3fb')">Comprobar</button>
       <div id="pred3fb" class="feedback" aria-live="polite"></div>
     </div>
 
@@ -222,8 +223,8 @@ python -m wsp diff examples/tiny_mlp.json artifacts/tiny_mlp_baseline.npz
   <div class="card" style="max-width:520px">
     <h3>Validación de cambios</h3>
     <p style="color:var(--muted);font-size:14px;margin-bottom:10px">Sube un <code>*.view.json</code> del laboratorio comparado para verificar changed_params.</p>
-    <input type="file" id="valchanged3" accept="application/json" />
-    <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateChanged('valchanged3',1,'valchanged3fb')">Validar</button>
+    <label class="sr-only" for="valchanged3">Archivo view.json del laboratorio projection</label><input type="file" id="valchanged3" accept="application/json" />
+    <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateChanged('valchanged3',6,'valchanged3fb')">Validar</button>
     <div id="valchanged3fb" class="feedback" aria-live="polite"></div>
   </div>
 </div>

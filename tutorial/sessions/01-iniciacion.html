@@ -37,6 +37,7 @@
   </div>
 </section>
 
+<h2 class="sr-only">Contenido de la sesión</h2>
 <section>
   <div class="container">
     <div class="step-card" data-step="s1-step1">
@@ -79,7 +80,7 @@ python -m wsp inspect examples/tiny_mlp.json</pre>
         <button data-hint="3">Pista 3</button>
         <div class="hint" data-level="1">El fingerprint es SHA-256 sobre nombres, shapes, dtypes y bytes. Si cambia un solo número, cambia el hash.</div>
         <div class="hint" data-level="2">Busca la línea <code>fingerprint</code> en la salida de <code>wsp manifest</code>.</div>
-        <div class="hint" data-level="3">Cópiala: empieza por <code>sha256:36408cc3...</code> para el modelo tiny_mlp sin editar.</div>
+        <div class="hint" data-level="3">Cópiala completa: empieza por <code>sha256:</code> y es única para cada modelo.</div>
       </div>
       <button class="step-done-btn btn btn-ghost btn-sm">Marcar como hecho</button>
     </div>
@@ -101,7 +102,7 @@ python -m wsp inspect examples/tiny_mlp.json</pre>
     <div class="quiz" data-step="s1-quiz">
       <h3 style="margin-bottom:8px">Mini-check</h3>
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Cuántos parámetros tiene tiny_mlp?</p>
-      <input id="q1" placeholder="número" />
+      <label class="sr-only" for="q1">Número de parámetros de tiny_mlp</label><input id="q1" placeholder="número" />
       <button onclick="wspQuiz('q1',26,'q1fb')">Comprobar</button>
       <div id="q1fb" class="feedback" aria-live="polite"></div>
     </div>
@@ -109,7 +110,7 @@ python -m wsp inspect examples/tiny_mlp.json</pre>
     <div class="quiz" data-step="s1-pred">
       <h3 style="margin-bottom:8px">Predicción antes de revelar</h3>
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">Si cambias un solo peso de <code>tiny_mlp</code>, ¿cambiará su fingerprint?</p>
-      <input id="pred1" placeholder="sí o no" />
+      <label class="sr-only" for="pred1">Predicción</label><input id="pred1" placeholder="sí o no" />
       <button onclick="wspPrediction('pred1',['si','sí','yes'],'pred1fb','pred1reveal')">Comprobar</button>
       <div id="pred1fb" class="feedback" aria-live="polite"></div>
       <div id="pred1reveal" class="card" hidden style="margin-top:12px">
@@ -170,8 +171,8 @@ python -m wsp inspect examples/tiny_mlp.json</pre>
   <div class="card" style="max-width:520px">
     <h3>Validación de fingerprint</h3>
     <p style="color:var(--muted);font-size:14px;margin-bottom:10px">Sube un manifiesto (<code>*.json</code>) generado con <code>wsp manifest</code> para comprobar la huella.</p>
-    <input type="file" id="valfp1" accept="application/json" />
-    <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateFingerprint('valfp1','sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda','valfp1fb')">Validar</button>
+    <label class="sr-only" for="valfp1">Manifiesto JSON para validar la huella</label><input type="file" id="valfp1" accept="application/json" />
+    <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateFingerprint('valfp1','valfp1fb')">Validar</button>
     <div id="valfp1fb" class="feedback" aria-live="polite"></div>
   </div>
 </div>

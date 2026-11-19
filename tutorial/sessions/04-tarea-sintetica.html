@@ -37,6 +37,7 @@
   </div>
 </section>
 
+<h2 class="sr-only">Contenido de la sesión</h2>
 <section>
   <div class="container">
     <div class="step-card" data-step="s4-step1">
@@ -111,7 +112,7 @@ python -m wsp microscope examples/tiny_mlp.json --input "1,0,-1" --input "1,1,1"
     <div class="quiz" data-step="s4-quiz">
       <h3 style="margin-bottom:8px">Mini-check</h3>
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Qué tensor editaste?</p>
-      <input id="q4" placeholder="tensor" />
+      <label class="sr-only" for="q4">Nombre del tensor editado</label><input id="q4" placeholder="tensor" />
       <button onclick="wspQuiz('q4','layer2.weight','q4fb')">Comprobar</button>
       <div id="q4fb" class="feedback" aria-live="polite"></div>
     </div>
@@ -119,7 +120,7 @@ python -m wsp microscope examples/tiny_mlp.json --input "1,0,-1" --input "1,1,1"
     <div class="quiz" data-step="s4-pred">
       <h3 style="margin-bottom:8px">Predicción antes de revelar</h3>
       <p style="color:var(--muted);font-size:14px;margin-bottom:10px">¿Cambiará la predicción del modelo con un rank1 pequeño en <code>layer2.weight</code>?</p>
-      <input id="pred4" placeholder="sí o no" />
+      <label class="sr-only" for="pred4">Predicción sobre el cambio de conducta</label><input id="pred4" placeholder="sí o no" />
       <button onclick="wspPrediction('pred4',['si','sí','no'],'pred4fb','pred4reveal')">Comprobar</button>
       <div id="pred4fb" class="feedback" aria-live="polite"></div>
       <div id="pred4reveal" class="card" hidden style="margin-top:12px">
@@ -204,8 +205,8 @@ python -m wsp bench --json</pre>
   <div class="card" style="max-width:520px">
     <h3>Validación de fingerprint</h3>
     <p style="color:var(--muted);font-size:14px;margin-bottom:10px">Sube un <code>*.view.json</code> del microscopio para verificar el fingerprint.</p>
-    <input type="file" id="valfp4" accept="application/json" />
-    <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateFingerprint('valfp4','sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda','valfp4fb')">Validar</button>
+    <label class="sr-only" for="valfp4">Archivo view.json del microscopio</label><input type="file" id="valfp4" accept="application/json" />
+    <button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="validateFingerprint('valfp4','valfp4fb')">Validar</button>
     <div id="valfp4fb" class="feedback" aria-live="polite"></div>
   </div>
 </div>
