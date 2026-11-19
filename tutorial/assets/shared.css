@@ -49,7 +49,9 @@ main{position:relative;z-index:1}
 /* nav */
 nav.top{position:fixed;top:0;left:0;right:0;z-index:50;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);background:rgba(7,10,20,0.6);border-bottom:1px solid var(--border)}
 nav.top .inner{max-width:var(--max);margin:0 auto;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;letter-spacing:.3px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;letter-spacing:.3px;white-space:nowrap}
+.nav-menu{display:flex;align-items:center;gap:16px}
+.menu-toggle{display:none}
 .logo .mark{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-size:14px;box-shadow:0 0 18px var(--glow)}
 .navlinks{display:flex;gap:22px;font-size:13px;color:var(--muted)}
 .navlinks a{color:var(--muted);text-decoration:none;transition:color .2s}
@@ -165,3 +167,70 @@ code,pre{overflow-wrap:anywhere}
   .hero-actions .btn{justify-content:center;width:100%}
   .hero-stats .stat{flex-basis:46%;min-width:0}
 }
+
+/* --- responsive menu: glass panel + morphing toggle + staggered links --- */
+nav.top{position:relative}
+nav.top .inner{flex-wrap:nowrap}
+.menu-toggle{
+  display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  width:42px;height:42px;flex:0 0 auto;border-radius:12px;cursor:pointer;
+  border:1px solid rgba(124,92,255,.45);
+  background:linear-gradient(145deg,rgba(124,92,255,.22),rgba(34,211,238,.12));
+  box-shadow:0 4px 18px rgba(124,92,255,.18),inset 0 1px 0 rgba(255,255,255,.12);
+  transition:border-color .25s,box-shadow .25s,transform .25s;
+}
+.menu-toggle:hover{transform:translateY(-1px);box-shadow:0 7px 22px rgba(124,92,255,.3)}
+.menu-toggle span{
+  display:block;width:18px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--accent2),#fff);
+  transition:transform .32s cubic-bezier(.2,.8,.2,1),opacity .2s,width .25s;
+}
+.menu-toggle span:nth-child(2){width:13px;align-self:flex-end;margin-right:7px}
+.menu-toggle[aria-expanded="true"] span:nth-child(1){transform:translateY(6px) rotate(45deg)}
+.menu-toggle[aria-expanded="true"] span:nth-child(2){opacity:0;width:0}
+.menu-toggle[aria-expanded="true"] span:nth-child(3){transform:translateY(-6px) rotate(-45deg)}
+
+@media (max-width:640px){
+  nav.top .inner{padding:10px 14px;gap:10px;justify-content:space-between}
+  .nav-menu{
+    position:absolute;top:100%;left:0;right:0;
+    flex-direction:column;align-items:stretch;gap:8px;
+    padding:10px 14px 18px;
+    background:linear-gradient(160deg,rgba(18,24,46,.99),rgba(10,14,28,.995));
+    border-bottom:1px solid rgba(124,92,255,.35);
+    border-radius:0 0 18px 18px;
+    box-shadow:0 18px 40px rgba(0,0,0,.45);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    opacity:0;visibility:hidden;pointer-events:none;
+    transform:translateY(-10px) scale(.985);transform-origin:top center;
+    transition:opacity .28s ease,transform .32s cubic-bezier(.2,.8,.2,1),visibility .28s;
+  }
+  .nav-menu.open{opacity:1;visibility:visible;pointer-events:auto;transform:none}
+  .nav-menu::before{
+    content:"";position:absolute;top:0;left:18px;right:18px;height:1px;
+    background:linear-gradient(90deg,transparent,var(--accent2),var(--accent),transparent);
+    opacity:.7;
+  }
+  .navlinks{display:flex;flex-direction:column;gap:4px;width:100%;overflow:visible;max-width:none;padding:0}
+  .navlinks a{
+    display:block;padding:11px 14px;border-radius:11px;font-size:14px;color:var(--text);
+    border:1px solid transparent;transition:background .2s,border-color .2s,transform .2s;
+  }
+  .navlinks a:hover{background:rgba(124,92,255,.14);border-color:rgba(124,92,255,.35);transform:translateX(3px)}
+  .nav-menu.open .navlinks a{animation:menuItemIn .38s ease both}
+  .nav-menu.open .navlinks a:nth-child(1){animation-delay:.04s}
+  .nav-menu.open .navlinks a:nth-child(2){animation-delay:.09s}
+  .nav-menu.open .navlinks a:nth-child(3){animation-delay:.14s}
+  .nav-menu.open .navlinks a:nth-child(4){animation-delay:.19s}
+  .mode-toggle,.navcta{width:100%;min-height:44px;justify-content:center;margin:0;text-align:center}
+  .navcta{margin-top:2px}
+  .nav-menu.open .mode-toggle{animation:menuItemIn .38s ease .22s both}
+  .nav-menu.open .navcta{animation:menuItemIn .38s ease .26s both}
+}
+@keyframes menuItemIn{
+  from{opacity:0;transform:translateY(8px)}
+  to{opacity:1;transform:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .menu-toggle span,.nav-menu,.navlinks a{transition:none !important;animation:none !important}
+}
+
