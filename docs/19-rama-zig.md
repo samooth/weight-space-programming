@@ -1,0 +1,123 @@
+# Rama `zig-native`: WSP sin PyTorch ni transformers
+
+Branch creada: **`zig-native`** (desde `main`). Este documento es el plan de la
+rama. Estado: **plan aprobado para empezar Z1**.
+
+## 1. Objetivo
+
+Mantener el toolbench WSP actual (Python/NumPy) como **oráculo de referencia**,
+y construir en paralelo un motor en **Zig 0.16.0** que lea pesos y ejecute
+forwards sininstalar Python, torch, transformers ni safetensors en runtime.
+
+Resultado esperado: un binario `wspz` que produce **el mismo JSON** que las
+herramientas Python, de modo que `explore.html`, `microscope.html`, el tutorial
+y el deploy sigan funcionando sin cambios.
+
+## 2. Referencia: `samooth/zig-ai`
+
+Repo: https://github.com/samooth/zig-ai · MIT · descripción: *“Motor de
+inferencia de transformers en Zig con FlashAttention, matmul multi-backend y
+cuantización.”*
+
+- Un solo ejecutable: tokenizer, kernels, servidor y matmul compilados juntos.
+- Lee **GGUF** (Qwen2/3.x, Qwen3.5 híbrido, Llama, Gemma, Mistral, MoE).
+- 25+ formatos de cuantización con dequantización dentro del kernel.
+- Backends: naive, SIMD, tiled, parallel, OpenBLAS, cuBLAS, Vulkan.
+- `src/engine_api/contract.zig` define `MetricHooks` (`on_layer`, `on_token`,
+  `on_log`, `on_metrics`) con `ctx` opaco: patrón a copiar para nuestras capturas.
+
+### Dependencia `httpx.zig`
+
+`zig-ai/build.zig.zon` declara exactamente una dependencia Zig:
+
+```zig
+.httpx = .{
+    .url = "https://github.com/samooth/httpx.zig/archive/310bf66.tar.gz",
+    .hash = "httpx-0.1.9-8qj2eho6IgC5gqQTBLFzpT8ibtkHDE17vcmOCxNzMsWM",
+},
+```
+
+Sirve para descargas (sidecars de decodificación especulativa y modelos).
+**Decisión de esta rama:** el núcleo de WSP es *local-files-only*, así que
+`zig/build.zig.zon` se crea con `.dependencies = .{}` (**cero dependencias**).
+Si más adelante se quiere soporte de descargas, se añade `httpx.zig` con el
+commit y hash fijados anteriores, detrás de un flag `--allow-download`. Sigue
+siendo una dependencia Zig, nunca Python.
+
+## 3. Arquitectura de la rama
+
+```
+zig/
+  build.zig
+  build.zig.zon            # sin dependencias
+  src/
+    main.zig               # CLI wspz
+    gguf_loader.zig        # de zig-ai/src/loader
+    tensor.zig             # de zig-ai/src/tensor.zig
+    stats.zig              # normas, media, std, sparsity
+    hash.zig               # SHA-256 por tensor (fingerprint)
+    diff.zig               # changed_params, delta_norm, top_tensors
+    edit.zig               # scale, prune, rank1, project_out
+    probe.zig              # forward + hooks + budget
+    hooks.zig              # WspHooks: on_logits/on_hidden/on_attention
+    jspace.zig             # Jacobiano por diferencias finitas
+    json_out.zig           # esquemas compatibles con el HTML actual
+  vendor/zig-ai/           # copia MIT con atribución de módulos usados
+  tests/                   # fixtures generadas por el oráculo Python
+```
+
+## 4. Comandos `wspz` (misma interfaz, motor Zig)
+
+| Comando | qué hace |
+|---|---|
+| `wspz manifest FILE.gguf` | lista tensores + SHA-256 → esquema de `wsp manifest` |
+| `wspz inspect FILE.gguf` | norma L2, RMS, media, std, sparsity |
+| `wspz diff A.gguf B.gguf` | `changed_params`, `delta_norm`, `top_tensors` |
+| `wspz edit ... --out new.gguf` | primitivas + manifiesto de procedencia |
+| `wspz audit --against published.json` | reconciliación por tensor (SHA-256) |
+| `wspz probe --max-passes N` | logits, top-k, entropía, margen, presupuesto |
+| `wspz jspace --suggest N` | direcciones de máxima sensibilidad |
+| `wspz microscope --out page.html` | rellena la plantilla HTML existente |
+
+## 5. Compatibilidad con la rama Python
+
+1. **Python es el oráculo.** Cada milestone genera fixtures con `wsp ...` y
+   compara la salida de `wspz` con tolerancia `1e-6`.
+2. **Hash bit-exact.** El SHA-256 de Zig debe coincidir con
+   `TensorBundle.fingerprint()` (nombres + shape + dtype + bytes row-major).
+3. **JSON idéntico.** `meta`, `model`, `views`, `budget`, `verification`. El
+   tutorial y el deploy no se modifican.
+4. **Formato.** Python usa `.npz`/`.safetensors`; Zig usa **GGUF**. Z1 incluye un
+   conversor del MLP diminuto a GGUF; modelos reales se convierten desde HF.
+
+## 6. Hitos
+
+| Hito | Entregable | Criterio de salida |
+|---|---|---|
+| **Z1** | Esqueleto Zig + loader GGUF + `manifest`/`fingerprint` | hash idéntico al Python en 3 bundles |
+| **Z2** | `inspect` + `diff` + `audit --against` | mismos `changed_params` y `delta_norm` |
+| **Z3** | `edit` primitives escribiendo GGUF + manifiesto | apply → audit → pass |
+| **Z4** | `probe` con `WspHooks`, comportamiento y `--max-passes` | top-k/entropía/margen dentro de 1e-6 |
+| **Z5** | `microscope` + `jspace` + laboratorio en el tutorial | HTML idéntico al generado por Python |
+
+CPU primero; CUDA/Vulkan son opcionales y se activan por `--backend`.
+
+## 7. Riesgos
+
+- **GGUF vs safetensors**: se resuelve con conversor en Z1, no mezclando runtime.
+- **Cuantización**: comparar siempre contra la versión f32 de referencia.
+- **Hooks insuficientes**: `MetricHooks` solo da métricas; se añade `WspHooks`
+  propio para capturar logits/estados sin alterar el engine registrado.
+- **Atribución**: `vendor/zig-ai/` mantiene licencia MIT y créditos en `NOTICE.md`.
+- **Sin entrenamiento**: la rama solo lee, edita y ejecuta; ningún gradiente
+  usado para optimizar, solo análisis (Jacobiano) como en `main`.
+
+## 8. Arranque
+
+```bash
+git switch zig-native
+cd zig
+zig build -Doptimize=ReleaseFast
+./zig-out/bin/wspz manifest ../tools/examples/tiny_loop_mlp.gguf
+zig build test
+```
