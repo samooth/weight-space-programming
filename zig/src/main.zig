@@ -47,6 +47,33 @@ fn appendFmt(allocator: std.mem.Allocator, list: *std.ArrayList(u8), comptime fm
     try list.appendSlice(allocator, part);
 }
 
+fn appendMicroscopeView(
+    allocator: std.mem.Allocator,
+    list: *std.ArrayList(u8),
+    input: []const f32,
+    fp: []const u8,
+    result: probe_mod.ProbeResult,
+    side: []const u8,
+    pair: usize,
+) !void {
+    try appendFmt(allocator, list, "{{\"id\":\"view-{d}\",\"label\":\"{s}\",\"pair\":{d},\"side\":\"{s}\",\"input\":{{\"kind\":\"vector\",\"values\":[", .{ pair, side, pair, side });
+    for (input, 0..) |v, i| {
+        if (i > 0) try list.append(allocator, ',');
+        try appendFmt(allocator, list, "{d}", .{v});
+    }
+    try appendFmt(allocator, list, "]}},\"result\":{{\"model_fingerprint\":\"{s}\",\"architecture\":{{\"type\":\"mlp\"}},\"behavior\":{{\"predicted\":{d},\"predicted_label\":\"{d}\",\"entropy\":{d},\"margin\":{d},\"top_k\":[", .{ fp, result.behavior.predicted, result.behavior.predicted, result.behavior.entropy, result.behavior.margin });
+    for (result.behavior.top_k, 0..) |item, i| {
+        if (i > 0) try list.append(allocator, ',');
+        try appendFmt(allocator, list, "{{\"index\":{d},\"label\":\"{s}\",\"logit\":{d},\"probability\":{d}}}", .{ item.index, item.label, item.logit, item.probability });
+    }
+    try list.appendSlice(allocator, "]},\"logits\":[");
+    for (result.logits, 0..) |v, i| {
+        if (i > 0) try list.append(allocator, ',');
+        try appendFmt(allocator, list, "{d}", .{v});
+    }
+    try appendFmt(allocator, list, "],\"budget_used\":{{\"passes\":{d},\"tokens\":{d}}}}}}}", .{ result.passes, result.tokens });
+}
+
 fn loadAny(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !wsp.Bundle {
     if (std.mem.endsWith(u8, path, ".gguf")) return wsp.loadGGUF(io, allocator, path);
     return wsp.loadBundle(io, allocator, path);
@@ -78,7 +105,8 @@ pub fn main(init: std.process.Init) !void {
                 "  diff A B | audit FILE --against MANIFEST\n" ++
                 "  probe FILE INPUT [--top-k N] [--max-passes N]\n" ++
                 "  jspace FILE INPUT\n" ++
-                "  edit FILE --op scale|prune|rank1|project_out --tensor NAME --out OUT\n" ++
+                "  edit FILE --op scale|prune|rank1|project_out|merge|graft --tensor NAME --out OUT\n" ++
+                "           (merge/graft use --other FILE [--alpha F|--tensors NAMES])\n" ++
                 "  microscope FILE INPUT --out page.html\n",
         );
         return;
@@ -226,9 +254,9 @@ pub fn main(init: std.process.Init) !void {
     if (std.mem.eql(u8, cmd, "probe")) {
         const path = try require(args, 2, io, "usage: wspz probe FILE INPUT\n");
         const input_text = try require(args, 3, io, "usage: wspz probe FILE INPUT\n");
-        const input = try parseVector(allocator, input_text);
         const top_k = if (flagValue(args, "--top-k")) |v| try std.fmt.parseInt(usize, v, 10) else 5;
         const max_passes = if (flagValue(args, "--max-passes")) |v| try std.fmt.parseInt(usize, v, 10) else null;
+        const input = try parseVector(allocator, input_text);
         var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
         const result = probe_mod.probe(allocator, &bundle, input, .relu, top_k, null, max_passes) catch |err| {
@@ -263,28 +291,33 @@ pub fn main(init: std.process.Init) !void {
         const fp = try bundle.fingerprintHex(allocator);
         const result = try probe_mod.probe(allocator, &bundle, input, .relu, top_k, null, max_passes);
 
+        const compare_path = flagValue(args, "--compare");
+        var edited_bundle: ?wsp.Bundle = null;
+        var edited_result: ?probe_mod.ProbeResult = null;
+        var edited_fp: []const u8 = "";
+        if (compare_path) |cp| {
+            edited_bundle = try loadAny(io, allocator, cp);
+            edited_fp = try edited_bundle.?.fingerprintHex(allocator);
+            edited_result = try probe_mod.probe(allocator, &edited_bundle.?, input, .relu, top_k, null, max_passes);
+        }
+        defer if (edited_bundle) |*b| b.deinit();
+
+        const view_count: usize = if (compare_path != null) 2 else 1;
         var payload = std.ArrayList(u8).empty;
         defer payload.deinit(allocator);
-        try appendFmt(allocator, &payload, "{{\"tool\":\"wsp-microscope\",\"version\":\"0.1.0\",\"meta\":{{\"title\":\"{s}\",\"view_count\":1,\"captures\":[\"behavior\",\"logits\"]}},\"model\":{{\"adapter\":\"numpy-mlp\",\"fingerprint\":\"{s}\",\"source\":\"{s}\",\"architecture\":{{\"type\":\"mlp\",\"layer_count\":2}}}},\"budget\":{{\"top_k\":{d},\"views\":1,\"captures\":[\"behavior\",\"logits\"]}},\"views\":[{{\"id\":\"view-0\",\"label\":\"input 1\",\"input\":{{\"kind\":\"vector\",\"values\":[", .{ title, fp, path, top_k });
-        for (input, 0..) |v, i| {
-            if (i > 0) try payload.append(allocator, ',');
-            try appendFmt(allocator, &payload, "{d}", .{v});
+        try appendFmt(allocator, &payload, "{{\"tool\":\"wsp-microscope\",\"version\":\"0.1.0\",\"meta\":{{\"title\":\"{s}\",\"view_count\":{d},\"captures\":[\"behavior\",\"logits\"]}},\"model\":{{\"adapter\":\"numpy-mlp\",\"fingerprint\":\"{s}\",\"source\":\"{s}\",\"architecture\":{{\"type\":\"mlp\",\"layer_count\":2}}}},\"budget\":{{\"top_k\":{d},\"views\":{d},\"captures\":[\"behavior\",\"logits\"]}},\"comparison\":", .{ title, view_count, fp, path, top_k, view_count });
+        if (compare_path) |cp| {
+            try appendFmt(allocator, &payload, "{{\"enabled\":true,\"pairs\":[{{\"base\":\"view-0\",\"edited\":\"view-1\"}}],\"base_source\":\"{s}\",\"edited_source\":\"{s}\"}},", .{ path, cp });
+        } else {
+            try payload.appendSlice(allocator, "null,");
         }
-        try payload.appendSlice(allocator, "]},\"result\":{\"model_fingerprint\":\"");
-        try payload.appendSlice(allocator, fp);
-        try appendFmt(allocator, &payload, "\",\"architecture\":{{\"type\":\"mlp\"}},\"behavior\":{{\"predicted\":{d},\"predicted_label\":\"{d}\",\"entropy\":{d},\"margin\":{d},\"top_k\":[", .{ result.behavior.predicted, result.behavior.predicted, result.behavior.entropy, result.behavior.margin });
-        for (result.behavior.top_k, 0..) |item, i| {
-            if (i > 0) try payload.append(allocator, ',');
-            try appendFmt(allocator, &payload, "{{\"index\":{d},\"label\":\"{s}\",\"logit\":{d},\"probability\":{d}}}", .{ item.index, item.label, item.logit, item.probability });
+        try payload.appendSlice(allocator, "\"views\":[");
+        try appendMicroscopeView(allocator, &payload, input, fp, result, if (compare_path != null) "base" else "input 1", 0);
+        if (edited_result) |er| {
+            try payload.append(allocator, ',');
+            try appendMicroscopeView(allocator, &payload, input, edited_fp, er, "edited", 1);
         }
-        try appendFmt(allocator, &payload, "]}},\"logits\":[", .{});
-        for (result.logits, 0..) |v, i| {
-            if (i > 0) try payload.append(allocator, ',');
-            try appendFmt(allocator, &payload, "{d}", .{v});
-        }
-        try payload.appendSlice(allocator, "],\"budget_used\":");
-        try appendFmt(allocator, &payload, "{{\"passes\":{d},\"tokens\":{d}}}", .{ result.passes, result.tokens });
-        try payload.appendSlice(allocator, "}}],\"verification\":{\"status\":\"not_run\"}}");
+        try payload.appendSlice(allocator, "],\"verification\":{\"status\":\"not_run\"}}");
 
         var embedded = std.ArrayList(u8).empty;
         defer embedded.deinit(allocator);
@@ -325,13 +358,24 @@ pub fn main(init: std.process.Init) !void {
         var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
         const j = try probe_mod.jacobian(allocator, &bundle, input, .relu, null);
-        const direction = try probe_mod.topSensitivityDirection(allocator, j.matrix, j.rows, j.cols, 64);
-        const line = try std.fmt.allocPrint(
-            allocator,
-            "jspace shape=[{d},{d}] singular={d:.6} passes={d}\n",
-            .{ j.rows, j.cols, direction.singular_value, j.passes },
-        );
-        try writeOut(io, line);
+        const suggest = if (flagValue(args, "--suggest")) |v| try std.fmt.parseInt(usize, v, 10) else 1;
+        const directions = try probe_mod.topSensitivityDirections(allocator, j.matrix, j.rows, j.cols, suggest, 256);
+        const head = try std.fmt.allocPrint(allocator, "jspace shape=[{d},{d}] passes={d} directions={d}\n", .{ j.rows, j.cols, j.passes, directions.len });
+        try writeOut(io, head);
+        for (directions, 0..) |d, i| {
+            var line = std.ArrayList(u8).empty;
+            defer line.deinit(allocator);
+            const pre = try std.fmt.allocPrint(allocator, "  {d}: singular={d:.6} direction=[", .{ i + 1, d.singular_value });
+            try line.appendSlice(allocator, pre);
+            for (d.vector, 0..) |v, k| {
+                if (k > 0) try line.appendSlice(allocator, ",");
+                const part = try std.fmt.allocPrint(allocator, "{d:.6}", .{v});
+                defer allocator.free(part);
+                try line.appendSlice(allocator, part);
+            }
+            try line.appendSlice(allocator, "]\n");
+            try writeOut(io, line.items);
+        }
         return;
     }
 
@@ -341,16 +385,81 @@ pub fn main(init: std.process.Init) !void {
             try writeErr(io, "--op required\n");
             std.process.exit(2);
         };
-        const tensor_name = flagValue(args, "--tensor") orelse {
-            try writeErr(io, "--tensor required\n");
-            std.process.exit(2);
-        };
+        const tensor_name = flagValue(args, "--tensor") orelse "";
         const out_path = flagValue(args, "--out") orelse {
             try writeErr(io, "--out required\n");
             std.process.exit(2);
         };
         var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
+
+        if (std.mem.eql(u8, op, "merge") or std.mem.eql(u8, op, "graft")) {
+            const other_path = flagValue(args, "--other") orelse {
+                try writeErr(io, "--other required for merge/graft\n");
+                std.process.exit(2);
+            };
+            var other = try loadAny(io, allocator, other_path);
+            defer other.deinit();
+            if (std.mem.eql(u8, op, "merge")) {
+                const alpha = try std.fmt.parseFloat(f64, flagValue(args, "--alpha") orelse "0.5");
+                for (bundle.tensors.items) |*t| {
+                    const twin = other.get(t.name) orelse continue;
+                    if (twin.numel() != t.numel()) return error.ShapeMismatch;
+                    for (t.values, twin.values) |*v, w| {
+                        const a: f64 = v.*;
+                        const b: f64 = w;
+                        v.* = @floatCast((1 - alpha) * a + alpha * b);
+                    }
+                }
+            } else {
+                const names = flagValue(args, "--tensors") orelse {
+                    try writeErr(io, "--tensors required for graft\n");
+                    std.process.exit(2);
+                };
+                var it = std.mem.splitScalar(u8, names, ',');
+                while (it.next()) |raw| {
+                    const name = std.mem.trim(u8, raw, " \t");
+                    if (name.len == 0) continue;
+                    const src = other.get(name) orelse {
+                        try writeErr(io, "tensor not found in donor\n");
+                        std.process.exit(2);
+                    };
+                    if (bundle.get(name)) |dst| {
+                        if (dst.numel() != src.numel()) return error.ShapeMismatch;
+                        @memcpy(dst.values, src.values);
+                    } else {
+                        try bundle.tensors.append(allocator, .{
+                            .name = try allocator.dupe(u8, src.name),
+                            .shape = try allocator.dupe(usize, src.shape),
+                            .dtype = try allocator.dupe(u8, src.dtype),
+                            .values = try allocator.dupe(f32, src.values),
+                        });
+                    }
+                }
+            }
+            const write_path = out_path;
+            const fp_merged = try bundle.fingerprintHex(allocator);
+            if (std.mem.endsWith(u8, write_path, ".gguf")) {
+                var tensors = try allocator.alloc(gguf.WriteTensor, bundle.tensors.items.len);
+                for (bundle.tensors.items, 0..) |t, i| tensors[i] = .{ .name = t.name, .shape = t.shape, .values = t.values };
+                try gguf.writeBundle(allocator, tensors, write_path, io);
+                const manifest_path = try std.fmt.allocPrint(allocator, "{s}.manifest.json", .{write_path});
+                const manifest = try std.fmt.allocPrint(allocator, "{{\"tool\":\"wspz\",\"operator\":\"{s}\",\"result\":{{\"fingerprint\":\"{s}\"}},\"verification\":{{\"status\":\"not_run\"}}}}\n", .{ op, fp_merged });
+                try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = manifest_path, .data = manifest });
+                const line = try std.fmt.allocPrint(allocator, "wrote {s} {s}\n", .{ write_path, manifest_path });
+                try writeOut(io, line);
+            } else {
+                try wsp.writeBundle(io, allocator, &bundle, write_path);
+                const line = try std.fmt.allocPrint(allocator, "wrote {s}\n", .{write_path});
+                try writeOut(io, line);
+            }
+            return;
+        }
+
+        if (tensor_name.len == 0) {
+            try writeErr(io, "--tensor required\n");
+            std.process.exit(2);
+        }
         const tensor = bundle.get(tensor_name) orelse {
             try writeErr(io, "tensor not found\n");
             std.process.exit(2);

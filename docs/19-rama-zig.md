@@ -130,8 +130,10 @@ bash zig/tests/parity.sh
 Python, escritura JSON y carga desde GGUF), `gguf.zig` (lector de cabecera,
 carga de datos F32/F16/BF16/F64 y escritor GGUF v3), `probe.zig` (forward MLP,
 softmax, comportamiento, presupuesto, Jacobiano y dirección de sensibilidad),
-`hooks.zig` (`WspHooks`: `on_layer`/`on_logits` con `ctx` opaco) y `main.zig`
-(CLI). `edit --out *.gguf` escribe el checkpoint y un `.manifest.json`.
+`hooks.zig` (`WspHooks`: `on_layer`/`on_hidden`/`on_attention`/`on_logits` con
+`ctx` opaco) y `main.zig` (CLI). `edit` soporta `merge` y `graft`;
+`jspace --suggest N` devuelve el top-k por deflación; `microscope --compare`
+genera la vista A/B. `edit --out *.gguf` escribe el checkpoint y un `.manifest.json`.
 
 Comandos ya disponibles en `wspz`:
 
@@ -144,7 +146,8 @@ inspect FILE              # norma, media, std, sparsity
 diff A B                  # changed_params y delta_norm por tensor
 audit FILE --against JSON # reconciliación por tensor
 probe FILE INPUT --max-passes N --top-k K
-edit FILE --op scale|prune|rank1|project_out ... --out OUT
+edit FILE --op scale|prune|rank1|project_out|merge|graft ... --out OUT
+jspace FILE INPUT --suggest N | microscope FILE INPUT --compare OTHER --out page.html
 jspace FILE INPUT         # dirección de máxima sensibilidad
 microscope FILE INPUT --out page.html
 ```
@@ -157,5 +160,6 @@ El tutorial incluye `labs/tiny_mlp_zig_microscope.html` y un enlace en el hub.
 `WspHooks` expone `on_layer` y `on_logits` con contexto opaco, siguiendo el
 patrón de `zig-ai/src/engine_api/contract.zig`.
 
-Limitación: el writer GGUF emite F32; la carga lee F32/F16/BF16/F64. No se
-escriben aún cuantizaciones.
+Limitaciones restantes: el writer GGUF emite F32 (carga F32/F16/BF16/F64);
+el forward sigue siendo MLP, no transformer; no hay `serve`/MCP/bench en Zig;
+`on_attention` está disponible pero aún no lo emite el forward MLP.

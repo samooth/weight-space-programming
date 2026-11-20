@@ -94,6 +94,7 @@ pub fn forwardWithHooks(
             .input_dim = in_dim,
             .output_dim = out_dim,
         }, next);
+        hooks.hidden(.{ .layer_index = li, .values = next });
         allocator.free(current);
         current = next;
     }
@@ -257,6 +258,80 @@ pub fn jacobian(
     return .{ .matrix = matrix, .rows = rows, .cols = cols, .passes = passes_needed };
 }
 
+pub const Direction = struct {
+    vector: []f32,
+    singular_value: f64,
+};
+
+/// Top-k right-singular directions of J via power iteration on JᵀJ with deflation.
+pub fn topSensitivityDirections(
+    allocator: std.mem.Allocator,
+    matrix: []const f32,
+    rows: usize,
+    cols: usize,
+    count: usize,
+    iterations: usize,
+) ![]Direction {
+    const a = try allocator.alloc(f64, cols * cols);
+    defer allocator.free(a);
+    for (0..cols) |c| {
+        for (0..cols) |d| {
+            var sum: f64 = 0;
+            for (0..rows) |r| {
+                sum += @as(f64, matrix[r * cols + c]) * @as(f64, matrix[r * cols + d]);
+            }
+            a[c * cols + d] = sum;
+        }
+    }
+
+    var directions = std.ArrayList(Direction).empty;
+    errdefer directions.deinit(allocator);
+    const k = @min(count, cols);
+    for (0..k) |_| {
+        const v = try allocator.alloc(f64, cols);
+        defer allocator.free(v);
+        for (v, 0..) |*x, i| x.* = @floatFromInt(i + 1);
+        var norm: f64 = 0;
+        for (v) |x| norm += x * x;
+        norm = @sqrt(norm);
+        if (norm > 0) {
+            for (v) |*x| x.* /= norm;
+        }
+
+        var eigenvalue: f64 = 0;
+        for (0..iterations) |_| {
+            const next = try allocator.alloc(f64, cols);
+            defer allocator.free(next);
+            for (0..cols) |c| {
+                var sum: f64 = 0;
+                for (0..cols) |d| sum += a[c * cols + d] * v[d];
+                next[c] = sum;
+            }
+            norm = 0;
+            for (next) |x| norm += x * x;
+            norm = @sqrt(norm);
+            if (norm < 1e-12) break;
+            for (next) |*x| x.* /= norm;
+            @memcpy(v, next);
+        }
+        eigenvalue = 0;
+        for (0..cols) |c| {
+            for (0..cols) |d| eigenvalue += v[c] * a[c * cols + d] * v[d];
+        }
+        if (eigenvalue < 1e-12) break;
+
+        const out_v = try allocator.alloc(f32, cols);
+        for (v, 0..) |x, i| out_v[i] = @floatCast(x);
+        try directions.append(allocator, .{ .vector = out_v, .singular_value = @sqrt(eigenvalue) });
+
+        // Deflate A by the discovered rank-1 component.
+        for (0..cols) |c| {
+            for (0..cols) |d| a[c * cols + d] -= eigenvalue * v[c] * v[d];
+        }
+    }
+    return directions.toOwnedSlice(allocator);
+}
+
 /// Top right-singular direction of J via power iteration on J^T J.
 pub fn topSensitivityDirection(
     allocator: std.mem.Allocator,
@@ -302,6 +377,7 @@ pub fn topSensitivityDirection(
 test "hooks receive layer activations and logits" {
     const Capture = struct {
         layers: usize = 0,
+        hidden: usize = 0,
         logits: usize = 0,
     };
     const on_layer = struct {
@@ -310,6 +386,13 @@ test "hooks receive layer activations and logits" {
             _ = values;
             const c: *Capture = @ptrCast(@alignCast(ctx));
             c.layers += 1;
+        }
+    }.go;
+    const on_hidden = struct {
+        fn go(ctx: *anyopaque, event: hooks_mod.HiddenEvent) void {
+            _ = event.values;
+            const c: *Capture = @ptrCast(@alignCast(ctx));
+            c.hidden += 1;
         }
     }.go;
     const on_logits = struct {
@@ -334,11 +417,13 @@ test "hooks receive layer activations and logits" {
     var result = try probeWithHooks(allocator, &bundle, &[_]f32{ 1, 2 }, .relu, 2, null, 1, .{
         .ctx = &capture,
         .on_layer = on_layer,
+        .on_hidden = on_hidden,
         .on_logits = on_logits,
     });
     defer allocator.free(result.logits);
     defer deinitBehavior(allocator, &result.behavior);
     try std.testing.expectEqual(@as(usize, 2), capture.layers);
+    try std.testing.expectEqual(@as(usize, 2), capture.hidden);
     try std.testing.expectEqual(@as(usize, 1), capture.logits);
 }
 

@@ -41,6 +41,7 @@ mkdir -p artifacts
 # Optional: regenerate the Zig-engine lab when the binary is available.
 if [ -x ../zig/zig-out/bin/wspz ]; then
   ../zig/zig-out/bin/wspz microscope examples/tiny_mlp.json "1,0,-1" \
+    --template ../tools/wsp/templates/microscope.html \
     --out ../tutorial/labs/tiny_mlp_zig_microscope.html \
     --title "Laboratorio: microscopio Zig" --top-k 2 --max-passes 1 >/dev/null
 fi

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -453,15 +453,15 @@
 <main class="layout">
   <aside class="sidebar">
     <section class="panel">
-      <div class="panel-head"><h2>Inputs</h2><span class="chip" id="input-count"></span></div>
-      <div class="input-list" id="input-list" role="listbox" aria-label="Probe inputs"></div>
+      <div class="panel-head"><h2>Entradas</h2><span class="chip" id="input-count"></span></div>
+      <div class="input-list" id="input-list" role="listbox" aria-label="Entradas de la sonda"></div>
     </section>
     <section class="panel">
-      <div class="panel-head"><h2>Model</h2></div>
+      <div class="panel-head"><h2>Modelo</h2></div>
       <div class="model-box" id="model-box"></div>
     </section>
     <section class="panel">
-      <div class="panel-head"><h2>Verification</h2></div>
+      <div class="panel-head"><h2>Verificación</h2></div>
       <div class="verification">
         <span class="badge" id="verification-badge">not_run</span>
         <p>This is a read-only forward-pass snapshot. No weight edit or intervention is applied, and the result is not a causal claim.</p>
@@ -472,10 +472,10 @@
   <section class="workspace" aria-live="polite" aria-label="Microscope behavior panel">
     <section class="panel behavior">
       <div class="panel-head">
-        <h2>Behavior</h2>
+        <h2>Comportamiento</h2>
         <div class="actions">
-          <button type="button" id="export-view">Export view JSON</button>
-          <button type="button" id="export-all">Export all JSON</button>
+          <button type="button" id="export-view">Exportar vista JSON</button>
+          <button type="button" id="export-all">Exportar todo JSON</button>
         </div>
       </div>
       <div class="input-card" id="input-card"></div>
@@ -488,20 +488,20 @@
     </section>
 
     <section class="panel" id="comparison-panel" hidden>
-      <div class="panel-head"><h2>A/B comparison</h2></div>
+      <div class="panel-head"><h2>Comparación A/B</h2></div>
       <div class="panel-section" id="comparison-body"></div>
     </section>
 
     <section class="panel jacobian-panel" id="jacobian-panel" hidden>
-      <div class="panel-head"><h2>Jacobian space</h2></div>
+      <div class="panel-head"><h2>Espacio Jacobiano</h2></div>
       <div class="panel-section" id="jacobian-body"></div>
     </section>
 
     <section class="panel attention" id="attention-panel" hidden>
       <div class="panel-head">
-        <h2>Attention</h2>
+        <h2>Atención</h2>
         <div class="actions">
-          <select id="attention-head" aria-label="Attention head"></select>
+          <select id="attention-head" aria-label="Cabeza de atención"></select>
         </div>
       </div>
       <div class="attention-controls">
@@ -521,27 +521,27 @@
     </section>
 
     <section class="panel activations" id="activations-panel" hidden>
-      <div class="panel-head"><h2>Activations</h2></div>
+      <div class="panel-head"><h2>Activaciones</h2></div>
       <div class="panel-section" id="activations-body"></div>
     </section>
 
     <section class="panel" id="logit-lens-panel" hidden>
-      <div class="panel-head"><h2>Logit lens</h2></div>
+      <div class="panel-head"><h2>Lente de logits</h2></div>
       <div class="panel-section" id="logit-lens-body"></div>
     </section>
 
     <section class="panel" id="weights-panel" hidden>
-      <div class="panel-head"><h2>Weights</h2></div>
+      <div class="panel-head"><h2>Pesos</h2></div>
       <div class="panel-section" id="weights-body"></div>
     </section>
 
     <section class="panel ablations" id="ablations-panel" hidden>
-      <div class="panel-head"><h2>Ablations</h2></div>
+      <div class="panel-head"><h2>Ablaciones</h2></div>
       <div class="panel-section" id="ablations-body"></div>
     </section>
 
     <section class="panel notes" aria-label="Notes">
-      <div class="panel-head"><h2>Notes</h2></div>
+      <div class="panel-head"><h2>Notas</h2></div>
       <div id="notes-body"></div>
     </section>
   </section>
@@ -554,7 +554,7 @@
   </div>
 </footer>
 
-<script id="wsp-data" type="application/json">{"tool":"wsp-microscope","version":"0.1.0","meta":{"title":"Laboratorio: microscopio Zig","view_count":1,"captures":["behavior","logits"]},"model":{"adapter":"numpy-mlp","fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","source":"tools/examples/tiny_mlp.json","architecture":{"type":"mlp","layer_count":2}},"budget":{"top_k":2,"views":1,"captures":["behavior","logits"]},"views":[{"id":"view-0","label":"input 1","input":{"kind":"vector","values":[1,0,-1]},"result":{"model_fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","architecture":{"type":"mlp"},"behavior":{"predicted":0,"predicted_label":"0","entropy":0.6208248697877092,"margin":0.7900000214576721,"top_k":[{"index":0,"label":"0","logit":0.45000002,"probability":0.68783134},{"index":1,"label":"1","logit":-0.34,"probability":0.31216866}]},"logits":[0.45000002,-0.34],"budget_used":{"passes":1,"tokens":3}}}],"verification":{"status":"not_run"}}</script>
+<script id="wsp-data" type="application/json">{"tool":"wsp-microscope","version":"0.1.0","meta":{"title":"Laboratorio: microscopio Zig","view_count":1,"captures":["behavior","logits"]},"model":{"adapter":"numpy-mlp","fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","source":"examples/tiny_mlp.json","architecture":{"type":"mlp","layer_count":2}},"budget":{"top_k":2,"views":1,"captures":["behavior","logits"]},"views":[{"id":"view-0","label":"input 1","input":{"kind":"vector","values":[1,0,-1]},"result":{"model_fingerprint":"sha256:36408cc3b53198cb5e419eb59cdcfc3fea567ef7736fcac81a168ba8ec64efda","architecture":{"type":"mlp"},"behavior":{"predicted":0,"predicted_label":"0","entropy":0.6208248697877092,"margin":0.7900000214576721,"top_k":[{"index":0,"label":"0","logit":0.45000002,"probability":0.68783134},{"index":1,"label":"1","logit":-0.34,"probability":0.31216866}]},"logits":[0.45000002,-0.34],"budget_used":{"passes":1,"tokens":3}}}],"verification":{"status":"not_run"}}</script>
 <script>
 (() => {
   "use strict";

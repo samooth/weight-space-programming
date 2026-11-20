@@ -90,6 +90,14 @@ zig_proj=$(cd "$ROOT" && "$WSPZ" edit tools/examples/tiny_mlp.json --op project_
 [ "$py_proj" = "$zig_proj" ] || { echo "MISMATCH project_out" >&2; exit 1; }
 echo "edit OK"
 
+echo "== Z3: merge/graft parity =="
+py_merge=$(cd "$ROOT" && "$PY" -c "import sys;sys.path.insert(0,'tools');from wsp.io import load_bundle;from wsp.edit import merge;print(merge(load_bundle('tools/examples/tiny_mlp.json'),load_bundle('tools/examples/tiny_mlp_edited.json'),alpha=0.5).bundle.fingerprint())")
+py_graft=$(cd "$ROOT" && "$PY" -c "import sys;sys.path.insert(0,'tools');from wsp.io import load_bundle;from wsp.edit import graft;print(graft(load_bundle('tools/examples/tiny_mlp.json'),load_bundle('tools/examples/tiny_mlp_edited.json'),['layer2.bias']).bundle.fingerprint())")
+zig_merge=$(cd "$ROOT" && "$WSPZ" edit tools/examples/tiny_mlp.json --op merge --other tools/examples/tiny_mlp_edited.json --alpha 0.5 --out /tmp/opencode/parity_merge.json >/dev/null && "$WSPZ" fingerprint /tmp/opencode/parity_merge.json)
+zig_graft=$(cd "$ROOT" && "$WSPZ" edit tools/examples/tiny_mlp.json --op graft --other tools/examples/tiny_mlp_edited.json --tensors layer2.bias --out /tmp/opencode/parity_graft.json >/dev/null && "$WSPZ" fingerprint /tmp/opencode/parity_graft.json)
+[ "$py_merge" = "$zig_merge" ] && [ "$py_graft" = "$zig_graft" ] || { echo "MISMATCH merge/graft" >&2; exit 1; }
+echo "merge/graft OK"
+
 echo "== Z3: edit writes GGUF + manifest =="
 (cd "$ROOT" && "$WSPZ" edit tools/examples/tiny_mlp.json --op rank1 --tensor layer1.weight --u "0,1,0,0" --v "0,0,1" --strength 0.5 --out /tmp/opencode/parity_edit.gguf >/dev/null)
 gguf_edit_fp=$("$WSPZ" fingerprint /tmp/opencode/parity_edit.gguf)
@@ -102,6 +110,24 @@ echo "== Z2: audit against published manifest =="
 audit_line=$(cd "$ROOT" && "$WSPZ" audit tools/examples/tiny_loop_mlp_edited.json --against tools/artifacts/wsp_case/published.json)
 [ "$audit_line" = "status=pass modified=0" ] || { echo "MISMATCH audit: $audit_line" >&2; exit 1; }
 echo "audit OK"
+
+echo "== Z5: jspace top-k =="
+cd "$ROOT" && "$WSPZ" jspace tools/examples/tiny_mlp.json "1,2,3" --suggest 2 > /tmp/opencode/parity_jspace.txt
+grep -q 'directions=2' /tmp/opencode/parity_jspace.txt
+grep -q ' 2: singular=' /tmp/opencode/parity_jspace.txt
+echo "jspace top-k OK"
+
+echo "== Z5: microscope A/B =="
+(cd "$ROOT" && "$WSPZ" microscope tools/examples/tiny_mlp.json "1,0,-1" --compare tools/examples/tiny_mlp_edited.json --out /tmp/opencode/parity_ab.html --template tools/wsp/templates/microscope.html --top-k 2 --max-passes 2 >/dev/null)
+"$PY" - <<'PY'
+import json, re
+h = open('/tmp/opencode/parity_ab.html', encoding='utf-8').read()
+d = json.loads(re.search(r'<script id="wsp-data" type="application/json">(.*?)</script>', h, re.S).group(1))
+assert d['comparison']['enabled'] is True
+assert len(d['views']) == 2
+assert [v['side'] for v in d['views']] == ['base', 'edited']
+print('microscope A/B OK')
+PY
 
 echo "== Z5: microscope HTML =="
 (cd "$ROOT" && "$WSPZ" microscope tools/examples/tiny_mlp.json "1,0,-1" --out /tmp/opencode/parity_micro.html --top-k 2 --max-passes 1 >/dev/null)
