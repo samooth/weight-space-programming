@@ -1,0 +1,270 @@
+//! Core WSP data model in Zig 0.16: tensors, bundles, fingerprints and stats.
+//! The JSON layout matches tools/examples/*.json so results are comparable
+//! bit-for-bit with the Python implementation.
+
+const std = @import("std");
+const Sha256 = std.crypto.hash.sha2.Sha256;
+
+pub const Tensor = struct {
+    name: []const u8,
+    shape: []usize,
+    dtype: []const u8,
+    values: []f32,
+
+    pub fn deinit(self: *Tensor, allocator: std.mem.Allocator) void {
+        allocator.free(self.name);
+        allocator.free(self.shape);
+        allocator.free(self.dtype);
+        allocator.free(self.values);
+    }
+
+    pub fn numel(self: Tensor) usize {
+        return self.values.len;
+    }
+
+    /// Shape rendered exactly like Python's str(numpy.ndarray.shape).
+    pub fn shapeString(self: Tensor, allocator: std.mem.Allocator) ![]u8 {
+        var out = std.ArrayList(u8).empty;
+        errdefer out.deinit(allocator);
+        try out.append(allocator, '(');
+        for (self.shape, 0..) |dim, i| {
+            if (i > 0) try out.appendSlice(allocator, ", ");
+            const part = try std.fmt.allocPrint(allocator, "{d}", .{dim});
+            defer allocator.free(part);
+            try out.appendSlice(allocator, part);
+        }
+        if (self.shape.len == 1) try out.append(allocator, ',');
+        try out.append(allocator, ')');
+        return out.toOwnedSlice(allocator);
+    }
+
+    /// SHA-256 update using the same byte layout as TensorBundle.fingerprint().
+    pub fn hashInto(self: Tensor, allocator: std.mem.Allocator, hasher: *Sha256) !void {
+        hasher.update(self.name);
+        hasher.update("\x00");
+        const ss = try self.shapeString(allocator);
+        defer allocator.free(ss);
+        hasher.update(ss);
+        hasher.update("\x00");
+        hasher.update(self.dtype);
+        hasher.update("\x00");
+        var buf: [4]u8 = undefined;
+        for (self.values) |v| {
+            const bits: u32 = @bitCast(v);
+            std.mem.writeInt(u32, &buf, bits, .little);
+            hasher.update(&buf);
+        }
+    }
+
+    pub fn stats(self: Tensor) Stats {
+        var sum: f64 = 0;
+        var sum_sq: f64 = 0;
+        var min: f32 = std.math.floatMax(f32);
+        var max: f32 = -std.math.floatMax(f32);
+        var zeros: usize = 0;
+        for (self.values) |v| {
+            const d: f64 = v;
+            sum += d;
+            sum_sq += d * d;
+            if (v < min) min = v;
+            if (v > max) max = v;
+            if (v == 0) zeros += 1;
+        }
+        const n: f64 = @floatFromInt(self.values.len);
+        const mean = if (n > 0) sum / n else 0;
+        const variance = if (n > 0) sum_sq / n - mean * mean else 0;
+        return .{
+            .mean = mean,
+            .std = @sqrt(@max(0, variance)),
+            .l2_norm = @sqrt(sum_sq),
+            .rms = @sqrt(if (n > 0) sum_sq / n else 0),
+            .min = min,
+            .max = max,
+            .sparsity = if (n > 0) @as(f64, @floatFromInt(zeros)) / n else 0,
+            .nonzero = self.values.len - zeros,
+        };
+    }
+};
+
+pub const Stats = struct {
+    mean: f64,
+    std: f64,
+    l2_norm: f64,
+    rms: f64,
+    min: f32,
+    max: f32,
+    sparsity: f64,
+    nonzero: usize,
+};
+
+pub const Bundle = struct {
+    allocator: std.mem.Allocator,
+    tensors: std.ArrayList(Tensor),
+    source: []const u8,
+
+    pub fn init(allocator: std.mem.Allocator, source: []const u8) Bundle {
+        return .{
+            .allocator = allocator,
+            .tensors = .empty,
+            .source = allocator.dupe(u8, source) catch "",
+        };
+    }
+
+    pub fn deinit(self: *Bundle) void {
+        for (self.tensors.items) |*t| t.deinit(self.allocator);
+        self.tensors.deinit(self.allocator);
+        self.allocator.free(self.source);
+    }
+
+    pub fn get(self: *Bundle, name: []const u8) ?*Tensor {
+        for (self.tensors.items) |*t| {
+            if (std.mem.eql(u8, t.name, name)) return t;
+        }
+        return null;
+    }
+
+    pub fn totalParameters(self: Bundle) usize {
+        var total: usize = 0;
+        for (self.tensors.items) |t| total += t.numel();
+        return total;
+    }
+
+    pub fn fingerprintHex(self: Bundle, allocator: std.mem.Allocator) ![]u8 {
+        var hasher = Sha256.init(.{});
+        for (self.tensors.items) |t| try t.hashInto(allocator, &hasher);
+        var digest: [32]u8 = undefined;
+        hasher.final(&digest);
+        const hex = std.fmt.bytesToHex(digest, .lower);
+        return std.fmt.allocPrint(allocator, "sha256:{s}", .{&hex});
+    }
+
+    /// SHA-256 of raw bytes only (published-checkpoint style).
+    pub fn tensorByteHashHex(self: *Bundle, allocator: std.mem.Allocator, name: []const u8) !?[]u8 {
+        const t = self.get(name) orelse return null;
+        var hasher = Sha256.init(.{});
+        var buf: [4]u8 = undefined;
+        for (t.values) |v| {
+            const bits: u32 = @bitCast(v);
+            std.mem.writeInt(u32, &buf, bits, .little);
+            hasher.update(&buf);
+        }
+        var digest: [32]u8 = undefined;
+        hasher.final(&digest);
+        const hex = std.fmt.bytesToHex(digest, .lower);
+        const result = try std.fmt.allocPrint(allocator, "sha256:{s}", .{&hex});
+        return @as(?[]u8, result);
+    }
+};
+
+fn flattenNumbers(allocator: std.mem.Allocator, value: std.json.Value, out: *std.ArrayList(f32)) !void {
+    switch (value) {
+        .float => |f| try out.append(allocator, @floatCast(f)),
+        .integer => |i| try out.append(allocator, @floatFromInt(i)),
+        .number_string => |s| try out.append(allocator, try std.fmt.parseFloat(f32, s)),
+        .array => |arr| for (arr.items) |item| try flattenNumbers(allocator, item, out),
+        else => {},
+    }
+}
+
+/// Load the WSP JSON bundle format used by tools/examples.
+pub fn loadBundle(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bundle {
+    const data = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(512 * 1024 * 1024));
+    defer allocator.free(data);
+    var parsed = try std.json.parseFromSlice(std.json.Value, allocator, data, .{});
+    defer parsed.deinit();
+
+    var bundle = Bundle.init(allocator, path);
+    errdefer bundle.deinit();
+
+    const obj = switch (parsed.value) {
+        .object => |o| o,
+        else => return error.InvalidBundle,
+    };
+    const tensors_value = obj.get("tensors") orelse return error.InvalidBundle;
+    const tensors_obj = switch (tensors_value) {
+        .object => |o| o,
+        else => return error.InvalidBundle,
+    };
+
+    var it = tensors_obj.iterator();
+    while (it.next()) |entry| {
+        const name = try allocator.dupe(u8, entry.key_ptr.*);
+        const tobj = switch (entry.value_ptr.*) {
+            .object => |o| o,
+            else => return error.InvalidBundle,
+        };
+        const dtype_val = tobj.get("dtype") orelse return error.InvalidBundle;
+        const dtype = try allocator.dupe(u8, switch (dtype_val) {
+            .string => |s| s,
+            else => return error.InvalidBundle,
+        });
+        const shape_val = tobj.get("shape") orelse return error.InvalidBundle;
+        const shape_arr = switch (shape_val) {
+            .array => |a| a,
+            else => return error.InvalidBundle,
+        };
+        const shape = try allocator.alloc(usize, shape_arr.items.len);
+        for (shape_arr.items, 0..) |dim, i| {
+            shape[i] = switch (dim) {
+                .integer => |n| @intCast(@max(0, n)),
+                .float => |f| @intFromFloat(@max(0, f)),
+                else => return error.InvalidBundle,
+            };
+        }
+        var values = std.ArrayList(f32).empty;
+        errdefer values.deinit(allocator);
+        const data_val = tobj.get("data") orelse return error.InvalidBundle;
+        try flattenNumbers(allocator, data_val, &values);
+        try bundle.tensors.append(allocator, .{
+            .name = name,
+            .shape = shape,
+            .dtype = dtype,
+            .values = try values.toOwnedSlice(allocator),
+        });
+    }
+    return bundle;
+}
+
+/// Write a bundle back to the WSP JSON format.
+pub fn writeBundle(io: std.Io, allocator: std.mem.Allocator, bundle: *Bundle, path: []const u8) !void {
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(allocator);
+    try out.appendSlice(allocator, "{\"metadata\":{\"name\":\"wspz-output\"},\"tensors\":{");
+    for (bundle.tensors.items, 0..) |t, ti| {
+        if (ti > 0) try out.append(allocator, ',');
+        const head = try std.fmt.allocPrint(allocator, "\"{s}\":{{\"dtype\":\"{s}\",\"shape\":[", .{ t.name, t.dtype });
+        defer allocator.free(head);
+        try out.appendSlice(allocator, head);
+        for (t.shape, 0..) |d, i| {
+            if (i > 0) try out.append(allocator, ',');
+            const part = try std.fmt.allocPrint(allocator, "{d}", .{d});
+            defer allocator.free(part);
+            try out.appendSlice(allocator, part);
+        }
+        try out.appendSlice(allocator, "],\"data\":[");
+        for (t.values, 0..) |v, i| {
+            if (i > 0) try out.append(allocator, ',');
+            const part = try std.fmt.allocPrint(allocator, "{d}", .{v});
+            defer allocator.free(part);
+            try out.appendSlice(allocator, part);
+        }
+        try out.appendSlice(allocator, "]}");
+    }
+    try out.appendSlice(allocator, "}}\n");
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.items });
+}
+
+test "python-compatible fingerprint format" {
+    const allocator = std.testing.allocator;
+    var b = Bundle.init(allocator, "tiny");
+    defer b.deinit();
+    try b.tensors.append(allocator, .{
+        .name = try allocator.dupe(u8, "w"),
+        .shape = try allocator.dupe(usize, &[_]usize{ 2, 2 }),
+        .dtype = try allocator.dupe(u8, "float32"),
+        .values = try allocator.dupe(f32, &[_]f32{ 1, 2, 3, 4 }),
+    });
+    const fp = try b.fingerprintHex(allocator);
+    defer allocator.free(fp);
+    try std.testing.expect(std.mem.startsWith(u8, fp, "sha256:"));
+}

@@ -1,0 +1,7 @@
+const std = @import("std");
+
+test {
+    _ = @import("wsp.zig");
+    _ = @import("probe.zig");
+    _ = @import("gguf.zig");
+}

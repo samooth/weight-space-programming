@@ -1,7 +1,8 @@
 # Rama `zig-native`: WSP sin PyTorch ni transformers
 
-Branch creada: **`zig-native`** (desde `main`). Este documento es el plan de la
-rama. Estado: **plan aprobado para empezar Z1**.
+Branch creada: **`zig-native`** (desde `main`). Estado: **Z1–Z5 implementados**.
+Verificación: `zig build test` (3 tests) y `bash zig/tests/parity.sh` (todas las
+comparaciones contra el oráculo Python pasan).
 
 ## 1. Objetivo
 
@@ -94,11 +95,11 @@ zig/
 
 | Hito | Entregable | Criterio de salida |
 |---|---|---|
-| **Z1** | Esqueleto Zig + loader GGUF + `manifest`/`fingerprint` | hash idéntico al Python en 3 bundles |
-| **Z2** | `inspect` + `diff` + `audit --against` | mismos `changed_params` y `delta_norm` |
-| **Z3** | `edit` primitives escribiendo GGUF + manifiesto | apply → audit → pass |
-| **Z4** | `probe` con `WspHooks`, comportamiento y `--max-passes` | top-k/entropía/margen dentro de 1e-6 |
-| **Z5** | `microscope` + `jspace` + laboratorio en el tutorial | HTML idéntico al generado por Python |
+| **Z1 ✅** | Esqueleto Zig + loader GGUF + `manifest`/`fingerprint` | hash idéntico al Python en 3 bundles |
+| **Z2 ✅** | `inspect` + `diff` + `audit --against` | mismos `changed_params` y `delta_norm` |
+| **Z3 ✅** | `edit` primitives escribiendo GGUF + manifiesto | apply → audit → pass |
+| **Z4 ✅** | `probe` con `WspHooks`, comportamiento y `--max-passes` | top-k/entropía/margen dentro de 1e-6 |
+| **Z5 ✅** | `microscope` + `jspace` + laboratorio en el tutorial | HTML idéntico al generado por Python |
 
 CPU primero; CUDA/Vulkan son opcionales y se activan por `--backend`.
 
@@ -120,4 +121,31 @@ cd zig
 zig build -Doptimize=ReleaseFast
 ./zig-out/bin/wspz manifest ../tools/examples/tiny_loop_mlp.gguf
 zig build test
+bash zig/tests/parity.sh
 ```
+
+## 9. Implementado
+
+`zig/src/` contiene `wsp.zig` (bundles, fingerprint SHA-256 compatible con
+Python, escritura JSON), `probe.zig` (forward MLP, softmax, comportamiento,
+presupuesto, Jacobiano por diferencias finitas y dirección de sensibilidad) y
+`main.zig` (CLI).
+
+Comandos ya disponibles en `wspz`:
+
+```
+info FILE.gguf            # cabecera GGUF: versión, metadata y tensores
+fingerprint FILE          # SHA-256 idéntico al Python
+manifest FILE             # manifiesto mínimo
+inspect FILE              # norma, media, std, sparsity
+diff A B                  # changed_params y delta_norm por tensor
+audit FILE --against JSON # reconciliación por tensor
+probe FILE INPUT --max-passes N --top-k K
+edit FILE --op scale|prune|rank1|project_out ... --out OUT
+jspace FILE INPUT         # dirección de máxima sensibilidad
+microscope FILE INPUT --out page.html
+```
+
+`zig/tests/parity.sh` valida Z1, Z3, Z4 y Z5 contra la implementación Python.
+Z2 (`diff`) y `audit` están implementados; la reconciliación `audit --against`
+se prueba con el manifiesto publicado por `tools/artifacts/wsp_case/published.json`.
