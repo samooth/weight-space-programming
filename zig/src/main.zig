@@ -47,6 +47,11 @@ fn appendFmt(allocator: std.mem.Allocator, list: *std.ArrayList(u8), comptime fm
     try list.appendSlice(allocator, part);
 }
 
+fn loadAny(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !wsp.Bundle {
+    if (std.mem.endsWith(u8, path, ".gguf")) return wsp.loadGGUF(io, allocator, path);
+    return wsp.loadBundle(io, allocator, path);
+}
+
 fn require(args: []const []const u8, index: usize, io: std.Io, usage: []const u8) ![]const u8 {
     if (index >= args.len) {
         try writeErr(io, usage);
@@ -105,7 +110,7 @@ pub fn main(init: std.process.Init) !void {
 
     if (std.mem.eql(u8, cmd, "fingerprint") or std.mem.eql(u8, cmd, "manifest")) {
         const path = try require(args, 2, io, "usage: wspz fingerprint FILE\n");
-        var bundle = try wsp.loadBundle(io, allocator, path);
+        var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
         const fp = try bundle.fingerprintHex(allocator);
         if (std.mem.eql(u8, cmd, "fingerprint")) {
@@ -124,7 +129,7 @@ pub fn main(init: std.process.Init) !void {
 
     if (std.mem.eql(u8, cmd, "inspect")) {
         const path = try require(args, 2, io, "usage: wspz inspect FILE\n");
-        var bundle = try wsp.loadBundle(io, allocator, path);
+        var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
         for (bundle.tensors.items) |t| {
             const s = t.stats();
@@ -141,9 +146,9 @@ pub fn main(init: std.process.Init) !void {
     if (std.mem.eql(u8, cmd, "diff")) {
         const a_path = try require(args, 2, io, "usage: wspz diff A B\n");
         const b_path = try require(args, 3, io, "usage: wspz diff A B\n");
-        var a = try wsp.loadBundle(io, allocator, a_path);
+        var a = try loadAny(io, allocator, a_path);
         defer a.deinit();
-        var b = try wsp.loadBundle(io, allocator, b_path);
+        var b = try loadAny(io, allocator, b_path);
         defer b.deinit();
         const line = try std.fmt.allocPrint(allocator, "tool=wspz diff source={s} edited={s}\n", .{ a_path, b_path });
         try writeOut(io, line);
@@ -172,7 +177,7 @@ pub fn main(init: std.process.Init) !void {
             try writeErr(io, "--against is required\n");
             std.process.exit(2);
         };
-        var bundle = try wsp.loadBundle(io, allocator, path);
+        var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
         const data = try std.Io.Dir.cwd().readFileAlloc(io, against, allocator, .limited(64 * 1024 * 1024));
         var parsed = try std.json.parseFromSlice(std.json.Value, allocator, data, .{});
@@ -224,7 +229,7 @@ pub fn main(init: std.process.Init) !void {
         const input = try parseVector(allocator, input_text);
         const top_k = if (flagValue(args, "--top-k")) |v| try std.fmt.parseInt(usize, v, 10) else 5;
         const max_passes = if (flagValue(args, "--max-passes")) |v| try std.fmt.parseInt(usize, v, 10) else null;
-        var bundle = try wsp.loadBundle(io, allocator, path);
+        var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
         const result = probe_mod.probe(allocator, &bundle, input, .relu, top_k, null, max_passes) catch |err| {
             const msg = try std.fmt.allocPrint(allocator, "probe failed: {s}\n", .{@errorName(err)});
@@ -253,7 +258,7 @@ pub fn main(init: std.process.Init) !void {
         const max_passes = if (flagValue(args, "--max-passes")) |v| try std.fmt.parseInt(usize, v, 10) else null;
 
         const input = try parseVector(allocator, input_text);
-        var bundle = try wsp.loadBundle(io, allocator, path);
+        var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
         const fp = try bundle.fingerprintHex(allocator);
         const result = try probe_mod.probe(allocator, &bundle, input, .relu, top_k, null, max_passes);
@@ -317,7 +322,7 @@ pub fn main(init: std.process.Init) !void {
         const path = try require(args, 2, io, "usage: wspz jspace FILE INPUT\n");
         const input_text = try require(args, 3, io, "usage: wspz jspace FILE INPUT\n");
         const input = try parseVector(allocator, input_text);
-        var bundle = try wsp.loadBundle(io, allocator, path);
+        var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
         const j = try probe_mod.jacobian(allocator, &bundle, input, .relu, null);
         const direction = try probe_mod.topSensitivityDirection(allocator, j.matrix, j.rows, j.cols, 64);
@@ -344,7 +349,7 @@ pub fn main(init: std.process.Init) !void {
             try writeErr(io, "--out required\n");
             std.process.exit(2);
         };
-        var bundle = try wsp.loadBundle(io, allocator, path);
+        var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
         const tensor = bundle.get(tensor_name) orelse {
             try writeErr(io, "tensor not found\n");
@@ -414,9 +419,27 @@ pub fn main(init: std.process.Init) !void {
             try writeErr(io, "unsupported op\n");
             std.process.exit(2);
         }
-        try wsp.writeBundle(io, allocator, &bundle, out_path);
-        const line = try std.fmt.allocPrint(allocator, "wrote {s}\n", .{out_path});
-        try writeOut(io, line);
+        const fp_out = try bundle.fingerprintHex(allocator);
+        if (std.mem.endsWith(u8, out_path, ".gguf")) {
+            var tensors = try allocator.alloc(gguf.WriteTensor, bundle.tensors.items.len);
+            for (bundle.tensors.items, 0..) |t, i| {
+                tensors[i] = .{ .name = t.name, .shape = t.shape, .values = t.values };
+            }
+            try gguf.writeBundle(allocator, tensors, out_path, io);
+            const manifest_path = try std.fmt.allocPrint(allocator, "{s}.manifest.json", .{out_path});
+            const manifest = try std.fmt.allocPrint(
+                allocator,
+                "{{\"tool\":\"wspz\",\"operator\":\"{s}\",\"tensor\":\"{s}\",\"result\":{{\"fingerprint\":\"{s}\"}},\"verification\":{{\"status\":\"not_run\"}}}}\n",
+                .{ op, tensor_name, fp_out },
+            );
+            try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = manifest_path, .data = manifest });
+            const line = try std.fmt.allocPrint(allocator, "wrote {s} {s}\n", .{ out_path, manifest_path });
+            try writeOut(io, line);
+        } else {
+            try wsp.writeBundle(io, allocator, &bundle, out_path);
+            const line = try std.fmt.allocPrint(allocator, "wrote {s}\n", .{out_path});
+            try writeOut(io, line);
+        }
         return;
     }
 

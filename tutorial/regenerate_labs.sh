@@ -38,5 +38,12 @@ mkdir -p artifacts
 "$PY" -m wsp edit examples/tiny_mlp.json --op rank1 --tensor layer2.weight --u <(printf '1 0') --v <(printf '1 0 0 0') --strength 0.2 --out artifacts/tiny_mlp_task.npz >/dev/null
 "$PY" -m wsp explore examples/tiny_mlp.json --compare artifacts/tiny_mlp_task.npz --out ../tutorial/labs/tiny_mlp_task.html --title "Laboratorio: tarea sintética"
 
+# Optional: regenerate the Zig-engine lab when the binary is available.
+if [ -x ../zig/zig-out/bin/wspz ]; then
+  ../zig/zig-out/bin/wspz microscope examples/tiny_mlp.json "1,0,-1" \
+    --out ../tutorial/labs/tiny_mlp_zig_microscope.html \
+    --title "Laboratorio: microscopio Zig" --top-k 2 --max-passes 1 >/dev/null
+fi
+
 # Translate the generated lab UI into Spanish.
 "$PY" ../tutorial/localize_labs.py

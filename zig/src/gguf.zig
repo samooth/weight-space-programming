@@ -14,6 +14,8 @@ pub const Info = struct {
     version: u32,
     metadata_count: u64,
     tensors: std.ArrayList(TensorInfo),
+    alignment: u32 = 32,
+    data_start: usize = 0,
 };
 
 const Reader = struct {
@@ -69,11 +71,16 @@ pub fn readInfo(allocator: std.mem.Allocator, data: []const u8) !Info {
     const tensor_count = try r.u64le();
     const metadata_count = try r.u64le();
 
+    var alignment: u32 = 32;
     var i: u64 = 0;
     while (i < metadata_count) : (i += 1) {
-        _ = try r.string();
+        const key = try r.string();
         const value_type = try r.u32le();
-        try r.skipValue(value_type);
+        if (std.mem.eql(u8, key, "general.alignment") and value_type == 4) {
+            alignment = try r.u32le();
+        } else {
+            try r.skipValue(value_type);
+        }
     }
 
     var tensors = std.ArrayList(TensorInfo).empty;
@@ -93,7 +100,131 @@ pub fn readInfo(allocator: std.mem.Allocator, data: []const u8) !Info {
             .offset = offset,
         });
     }
-    return .{ .version = version, .metadata_count = metadata_count, .tensors = tensors };
+    const a: usize = @max(1, alignment);
+    const data_start = ((r.pos + a - 1) / a) * a;
+    return .{
+        .version = version,
+        .metadata_count = metadata_count,
+        .tensors = tensors,
+        .alignment = alignment,
+        .data_start = data_start,
+    };
+}
+
+/// Read one tensor's raw values and convert them to f32.
+/// Supported GGUF types: F64 (0), F32 (1), F16 (2), BF16 (32).
+pub fn tensorValues(
+    allocator: std.mem.Allocator,
+    file_data: []const u8,
+    info: Info,
+    tensor: TensorInfo,
+) ![]f32 {
+    var numel: usize = 1;
+    for (tensor.dims) |d| numel *= @intCast(d);
+    const element_size: usize = switch (tensor.dtype) {
+        0 => 8,
+        1 => 4,
+        2 => 2,
+        32 => 2,
+        else => return error.UnsupportedGgufDtype,
+    };
+    const start = info.data_start + @as(usize, @intCast(tensor.offset));
+    const end = start + numel * element_size;
+    if (end > file_data.len) return error.TruncatedGguf;
+    const out = try allocator.alloc(f32, numel);
+    const bytes = file_data[start..end];
+    switch (tensor.dtype) {
+        0 => for (0..numel) |i| {
+            const b = bytes[i * 8 ..][0..8];
+            const bits = std.mem.readInt(u64, @ptrCast(b.ptr), .little);
+            const value: f64 = @bitCast(bits);
+            out[i] = @floatCast(value);
+        },
+        1 => for (0..numel) |i| {
+            const b = bytes[i * 4 ..][0..4];
+            out[i] = @bitCast(std.mem.readInt(u32, @ptrCast(b.ptr), .little));
+        },
+        2 => for (0..numel) |i| {
+            const b = bytes[i * 2 ..][0..2];
+            const half: f16 = @bitCast(std.mem.readInt(u16, @ptrCast(b.ptr), .little));
+            out[i] = @floatCast(half);
+        },
+        32 => for (0..numel) |i| {
+            const b = bytes[i * 2 ..][0..2];
+            const bits = std.mem.readInt(u16, @ptrCast(b.ptr), .little);
+            const wide: u32 = @as(u32, bits) << 16;
+            out[i] = @bitCast(wide);
+        },
+        else => unreachable,
+    }
+    return out;
+}
+
+pub const WriteTensor = struct {
+    name: []const u8,
+    shape: []const usize,
+    values: []const f32,
+};
+
+/// Write a minimal GGUF v3 file with f32 tensors and a manifest path hint.
+pub fn writeBundle(
+    allocator: std.mem.Allocator,
+    tensors: []const WriteTensor,
+    path: []const u8,
+    io: std.Io,
+) !void {
+    var out = std.ArrayList(u8).empty;
+    defer out.deinit(allocator);
+    const appendU32 = struct {
+        fn go(a: std.mem.Allocator, list: *std.ArrayList(u8), v: u32) !void {
+            var buf: [4]u8 = undefined;
+            std.mem.writeInt(u32, &buf, v, .little);
+            try list.appendSlice(a, &buf);
+        }
+    }.go;
+    const appendU64 = struct {
+        fn go(a: std.mem.Allocator, list: *std.ArrayList(u8), v: u64) !void {
+            var buf: [8]u8 = undefined;
+            std.mem.writeInt(u64, &buf, v, .little);
+            try list.appendSlice(a, &buf);
+        }
+    }.go;
+    const appendString = struct {
+        fn go(a: std.mem.Allocator, list: *std.ArrayList(u8), s: []const u8) !void {
+            try appendU64(a, list, s.len);
+            try list.appendSlice(a, s);
+        }
+    }.go;
+
+    try out.appendSlice(allocator, "GGUF");
+    try appendU32(allocator, &out, 3);
+    try appendU64(allocator, &out, tensors.len);
+    try appendU64(allocator, &out, 1);
+    try appendString(allocator, &out, "general.alignment");
+    try appendU32(allocator, &out, 4); // uint32
+    try appendU32(allocator, &out, 32);
+
+    var offset: u64 = 0;
+    for (tensors) |t| {
+        try appendString(allocator, &out, t.name);
+        try appendU32(allocator, &out, @intCast(t.shape.len));
+        for (t.shape) |d| try appendU64(allocator, &out, d);
+        try appendU32(allocator, &out, 1); // F32
+        try appendU64(allocator, &out, offset);
+        var numel: usize = 1;
+        for (t.shape) |d| numel *= d;
+        offset += @intCast(numel * 4);
+    }
+    while (out.items.len % 32 != 0) try out.append(allocator, 0);
+    for (tensors) |t| {
+        for (t.values) |v| {
+            const bits: u32 = @bitCast(v);
+            var buf: [4]u8 = undefined;
+            std.mem.writeInt(u32, &buf, bits, .little);
+            try out.appendSlice(allocator, &buf);
+        }
+    }
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.items });
 }
 
 pub fn freeInfo(allocator: std.mem.Allocator, info: *Info) void {

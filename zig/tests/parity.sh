@@ -36,6 +36,37 @@ gguf_line="${gguf_out%%$'\n'*}"
 [ "$gguf_line" = "GGUF version=3 metadata=1 tensors=2" ] || { echo "MISMATCH gguf: $gguf_line" >&2; exit 1; }
 echo "gguf OK"
 
+echo "== Z1: GGUF tensor-data bridge =="
+"$PY" - <<'PY'
+import json, struct
+src = '/ai/repos/2026/Weight-Space-Programming/tools/examples/tiny_mlp.json'
+tensors = json.load(open(src))['tensors']
+def flat(x):
+    if isinstance(x, list):
+        for y in x: yield from flat(y)
+    else: yield x
+def s(x):
+    b = x.encode(); return struct.pack('<Q', len(b)) + b
+out = bytearray(b'GGUF' + struct.pack('<I', 3) + struct.pack('<Q', len(tensors)) + struct.pack('<Q', 1))
+out += s('general.alignment') + struct.pack('<I', 4) + struct.pack('<I', 32)
+off = 0
+for name, t in tensors.items():
+    shape = t['shape']; vals = list(flat(t['data']))
+    out += s(name) + struct.pack('<I', len(shape))
+    for d in shape: out += struct.pack('<Q', d)
+    out += struct.pack('<I', 1) + struct.pack('<Q', off)
+    off += 4 * len(vals)
+while len(out) % 32: out += b'\0'
+for t in tensors.values():
+    for v in flat(t['data']): out += struct.pack('<f', float(v))
+open('/tmp/opencode/parity_tiny_mlp.gguf', 'wb').write(out)
+PY
+gguf_fp=$("$WSPZ" fingerprint /tmp/opencode/parity_tiny_mlp.gguf)
+json_fp=$(cd "$ROOT" && "$WSPZ" fingerprint tools/examples/tiny_mlp.json)
+[ "$gguf_fp" = "$json_fp" ] || { echo "MISMATCH GGUF bridge" >&2; exit 1; }
+"$WSPZ" probe /tmp/opencode/parity_tiny_mlp.gguf "1,2,3" --top-k 2 --max-passes 1 >/dev/null
+echo "gguf bridge OK $gguf_fp"
+
 echo "== Z1: fingerprints =="
 for f in tiny_mlp tiny_mlp_edited tiny_loop_mlp; do
   py_fp=$(cd "$ROOT" && "$PY" -c "import sys;sys.path.insert(0,'tools');from wsp.io import load_bundle;print(load_bundle('tools/examples/$f.json').fingerprint())")
@@ -59,15 +90,42 @@ zig_proj=$(cd "$ROOT" && "$WSPZ" edit tools/examples/tiny_mlp.json --op project_
 [ "$py_proj" = "$zig_proj" ] || { echo "MISMATCH project_out" >&2; exit 1; }
 echo "edit OK"
 
+echo "== Z3: edit writes GGUF + manifest =="
+(cd "$ROOT" && "$WSPZ" edit tools/examples/tiny_mlp.json --op rank1 --tensor layer1.weight --u "0,1,0,0" --v "0,0,1" --strength 0.5 --out /tmp/opencode/parity_edit.gguf >/dev/null)
+gguf_edit_fp=$("$WSPZ" fingerprint /tmp/opencode/parity_edit.gguf)
+[ "$gguf_edit_fp" = "$py_rank1" ] || { echo "MISMATCH GGUF edit: $gguf_edit_fp" >&2; exit 1; }
+grep -q '"operator":"rank1"' /tmp/opencode/parity_edit.gguf.manifest.json
+grep -q '"status":"not_run"' /tmp/opencode/parity_edit.gguf.manifest.json
+echo "gguf edit OK"
+
 echo "== Z2: audit against published manifest =="
 audit_line=$(cd "$ROOT" && "$WSPZ" audit tools/examples/tiny_loop_mlp_edited.json --against tools/artifacts/wsp_case/published.json)
 [ "$audit_line" = "status=pass modified=0" ] || { echo "MISMATCH audit: $audit_line" >&2; exit 1; }
 echo "audit OK"
 
 echo "== Z5: microscope HTML =="
-(cd "$ROOT" && "$WSPZ" microscope tools/examples/tiny_mlp.json "1,2,3" --out /tmp/opencode/parity_micro.html --top-k 2 --max-passes 1 >/dev/null)
+(cd "$ROOT" && "$WSPZ" microscope tools/examples/tiny_mlp.json "1,0,-1" --out /tmp/opencode/parity_micro.html --top-k 2 --max-passes 1 >/dev/null)
 grep -q '"views"' /tmp/opencode/parity_micro.html
 ! grep -q '__WSP_DATA__' /tmp/opencode/parity_micro.html
 echo "microscope OK"
+
+echo "== HTML identity: Zig microscope vs Python microscope =="
+(cd "$ROOT" && PYTHONPATH="$ROOT/tools" "$PY" -m wsp microscope tools/examples/tiny_mlp.json --input "1,0,-1" --out /tmp/opencode/parity_py_micro.html --top-k 2 --capture behavior,logits --max-passes 1 >/dev/null)
+"$PY" - <<'PY'
+import json, re
+def payload(path):
+    h = open(path, encoding='utf-8').read()
+    return json.loads(re.search(r'<script id="wsp-data" type="application/json">(.*?)</script>', h, re.S).group(1))
+py = payload('/tmp/opencode/parity_py_micro.html')
+zg = payload('/tmp/opencode/parity_micro.html')
+a = py['views'][0]['result']
+b = zg['views'][0]['result']
+assert py['model']['fingerprint'] == zg['model']['fingerprint']
+assert a['behavior']['predicted'] == b['behavior']['predicted']
+assert abs(a['behavior']['entropy'] - b['behavior']['entropy']) < 1e-6
+assert abs(a['behavior']['margin'] - b['behavior']['margin']) < 1e-6
+assert a['budget_used']['passes'] == b['budget_used']['passes']
+print('html identity OK')
+PY
 
 echo "ALL PARITY CHECKS PASSED"

@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const wsp = @import("wsp.zig");
+const hooks_mod = @import("hooks.zig");
 
 pub const Activation = enum { relu, tanh, gelu, sigmoid, identity };
 
@@ -22,6 +23,11 @@ pub const Behavior = struct {
     logit_norm: f64,
     probability_sum: f64,
 };
+
+pub fn deinitBehavior(allocator: std.mem.Allocator, b: *Behavior) void {
+    for (b.top_k) |item| allocator.free(item.label);
+    allocator.free(b.top_k);
+}
 
 pub const ProbeResult = struct {
     logits: []f32,
@@ -61,11 +67,12 @@ pub fn inferLayers(allocator: std.mem.Allocator, bundle: *wsp.Bundle) ![]Layer {
     return layers.toOwnedSlice(allocator);
 }
 
-pub fn forward(
+pub fn forwardWithHooks(
     allocator: std.mem.Allocator,
     layers: []const Layer,
     input: []const f32,
     kind: Activation,
+    hooks: hooks_mod.WspHooks,
 ) ![]f32 {
     if (input.len != layers[0].weight.shape[1]) return error.InputShapeMismatch;
     var current = try allocator.dupe(f32, input);
@@ -82,10 +89,25 @@ pub fn forward(
             if (layer.bias) |b| sum += b.values[r];
             next[r] = if (li + 1 < layers.len) activate(sum, kind) else sum;
         }
+        hooks.layer(.{
+            .layer_index = li,
+            .input_dim = in_dim,
+            .output_dim = out_dim,
+        }, next);
         allocator.free(current);
         current = next;
     }
+    hooks.logits(current);
     return current;
+}
+
+pub fn forward(
+    allocator: std.mem.Allocator,
+    layers: []const Layer,
+    input: []const f32,
+    kind: Activation,
+) ![]f32 {
+    return forwardWithHooks(allocator, layers, input, kind, .{});
 }
 
 pub fn softmax(allocator: std.mem.Allocator, logits: []const f32) ![]f32 {
@@ -151,6 +173,30 @@ pub fn behavior(
         .margin = margin,
         .logit_norm = @sqrt(logit_norm),
         .probability_sum = probability_sum,
+    };
+}
+
+pub fn probeWithHooks(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    input: []const f32,
+    kind: Activation,
+    top_k: usize,
+    labels: ?[]const []const u8,
+    max_passes: ?usize,
+    hooks: hooks_mod.WspHooks,
+) !ProbeResult {
+    if (max_passes) |limit| {
+        if (limit < 1) return error.BudgetExceeded;
+    }
+    const layers = try inferLayers(allocator, bundle);
+    defer allocator.free(layers);
+    const logits = try forwardWithHooks(allocator, layers, input, kind, hooks);
+    return .{
+        .logits = logits,
+        .behavior = try behavior(allocator, logits, top_k, labels),
+        .passes = 1,
+        .tokens = input.len,
     };
 }
 
@@ -251,6 +297,49 @@ pub fn topSensitivityDirection(
         singular = norm;
     }
     return .{ .vector = try allocator.dupe(f32, v), .singular_value = @sqrt(@max(0, singular)) };
+}
+
+test "hooks receive layer activations and logits" {
+    const Capture = struct {
+        layers: usize = 0,
+        logits: usize = 0,
+    };
+    const on_layer = struct {
+        fn go(ctx: *anyopaque, event: hooks_mod.LayerEvent, values: []const f32) void {
+            _ = event;
+            _ = values;
+            const c: *Capture = @ptrCast(@alignCast(ctx));
+            c.layers += 1;
+        }
+    }.go;
+    const on_logits = struct {
+        fn go(ctx: *anyopaque, values: []const f32) void {
+            _ = values;
+            const c: *Capture = @ptrCast(@alignCast(ctx));
+            c.logits += 1;
+        }
+    }.go;
+
+    const allocator = std.testing.allocator;
+    var bundle = wsp.Bundle.init(allocator, "tiny");
+    defer bundle.deinit();
+    const w1 = try allocator.alloc(f32, 4);
+    @memcpy(w1, &[_]f32{ 1, 0, 0, 1 });
+    try bundle.tensors.append(allocator, .{ .name = try allocator.dupe(u8, "layer1.weight"), .shape = try allocator.dupe(usize, &[_]usize{ 2, 2 }), .dtype = try allocator.dupe(u8, "float32"), .values = w1 });
+    try bundle.tensors.append(allocator, .{ .name = try allocator.dupe(u8, "layer1.bias"), .shape = try allocator.dupe(usize, &[_]usize{2}), .dtype = try allocator.dupe(u8, "float32"), .values = try allocator.dupe(f32, &[_]f32{ 0, 0 }) });
+    try bundle.tensors.append(allocator, .{ .name = try allocator.dupe(u8, "layer2.weight"), .shape = try allocator.dupe(usize, &[_]usize{ 2, 2 }), .dtype = try allocator.dupe(u8, "float32"), .values = try allocator.dupe(f32, &[_]f32{ 1, 0, 0, 1 }) });
+    try bundle.tensors.append(allocator, .{ .name = try allocator.dupe(u8, "layer2.bias"), .shape = try allocator.dupe(usize, &[_]usize{2}), .dtype = try allocator.dupe(u8, "float32"), .values = try allocator.dupe(f32, &[_]f32{ 0, 0 }) });
+
+    var capture = Capture{};
+    var result = try probeWithHooks(allocator, &bundle, &[_]f32{ 1, 2 }, .relu, 2, null, 1, .{
+        .ctx = &capture,
+        .on_layer = on_layer,
+        .on_logits = on_logits,
+    });
+    defer allocator.free(result.logits);
+    defer deinitBehavior(allocator, &result.behavior);
+    try std.testing.expectEqual(@as(usize, 2), capture.layers);
+    try std.testing.expectEqual(@as(usize, 1), capture.logits);
 }
 
 test "softmax sums to one" {

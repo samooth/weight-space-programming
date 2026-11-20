@@ -3,6 +3,7 @@
 //! bit-for-bit with the Python implementation.
 
 const std = @import("std");
+const gguf = @import("gguf.zig");
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
 pub const Tensor = struct {
@@ -164,6 +165,27 @@ fn flattenNumbers(allocator: std.mem.Allocator, value: std.json.Value, out: *std
         .array => |arr| for (arr.items) |item| try flattenNumbers(allocator, item, out),
         else => {},
     }
+}
+
+/// Load tensor data from a GGUF file into the common Bundle model.
+pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bundle {
+    const data = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(2 * 1024 * 1024 * 1024));
+    var info = try gguf.readInfo(allocator, data);
+    defer gguf.freeInfo(allocator, &info);
+    var bundle = Bundle.init(allocator, path);
+    errdefer bundle.deinit();
+    for (info.tensors.items) |t| {
+        const values = try gguf.tensorValues(allocator, data, info, t);
+        const shape = try allocator.alloc(usize, t.dims.len);
+        for (t.dims, 0..) |d, i| shape[i] = @intCast(d);
+        try bundle.tensors.append(allocator, .{
+            .name = try allocator.dupe(u8, t.name),
+            .shape = shape,
+            .dtype = try allocator.dupe(u8, "float32"),
+            .values = values,
+        });
+    }
+    return bundle;
 }
 
 /// Load the WSP JSON bundle format used by tools/examples.

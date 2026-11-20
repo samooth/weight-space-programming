@@ -46,6 +46,7 @@ bash tutorial/regenerate_labs.sh
 
 - [Hub interactivo](index.html)
 - [Glosario bilingüe ES/EN, dos niveles](glosario.html) · [fuente Markdown](glosario.md)
+- [Microscopio Zig](labs/tiny_mlp_zig_microscope.html) — mismo experimento, motor sin Python
 - [Laboratorios](labs/) (incluye `tiny_mlp_microscope.html`)
 - [Plan web](PLAN.md)
 

@@ -127,14 +127,17 @@ bash zig/tests/parity.sh
 ## 9. Implementado
 
 `zig/src/` contiene `wsp.zig` (bundles, fingerprint SHA-256 compatible con
-Python, escritura JSON), `probe.zig` (forward MLP, softmax, comportamiento,
-presupuesto, Jacobiano por diferencias finitas y dirección de sensibilidad) y
-`main.zig` (CLI).
+Python, escritura JSON y carga desde GGUF), `gguf.zig` (lector de cabecera,
+carga de datos F32/F16/BF16/F64 y escritor GGUF v3), `probe.zig` (forward MLP,
+softmax, comportamiento, presupuesto, Jacobiano y dirección de sensibilidad),
+`hooks.zig` (`WspHooks`: `on_layer`/`on_logits` con `ctx` opaco) y `main.zig`
+(CLI). `edit --out *.gguf` escribe el checkpoint y un `.manifest.json`.
 
 Comandos ya disponibles en `wspz`:
 
 ```
 info FILE.gguf            # cabecera GGUF: versión, metadata y tensores
+                          # fingerprint/probe/edit también aceptan .gguf
 fingerprint FILE          # SHA-256 idéntico al Python
 manifest FILE             # manifiesto mínimo
 inspect FILE              # norma, media, std, sparsity
@@ -146,6 +149,13 @@ jspace FILE INPUT         # dirección de máxima sensibilidad
 microscope FILE INPUT --out page.html
 ```
 
-`zig/tests/parity.sh` valida Z1, Z3, Z4 y Z5 contra la implementación Python.
-Z2 (`diff`) y `audit` están implementados; la reconciliación `audit --against`
-se prueba con el manifiesto publicado por `tools/artifacts/wsp_case/published.json`.
+`zig/tests/parity.sh` valida Z1–Z5 contra la implementación Python: puente
+GGUF→fingerprint, edit en GGUF + manifiesto, behavior, audit y una comparación
+de identidad HTML entre el microscopio generado por Zig y por Python.
+
+El tutorial incluye `labs/tiny_mlp_zig_microscope.html` y un enlace en el hub.
+`WspHooks` expone `on_layer` y `on_logits` con contexto opaco, siguiendo el
+patrón de `zig-ai/src/engine_api/contract.zig`.
+
+Limitación: el writer GGUF emite F32; la carga lee F32/F16/BF16/F64. No se
+escriben aún cuantizaciones.
