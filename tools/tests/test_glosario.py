@@ -49,6 +49,12 @@ class GlossaryTests(unittest.TestCase):
         self.assertIn("Peso", html)
         self.assertIn("Weight", html)
 
+    def test_noscript_fallback(self) -> None:
+        html = PAGE.read_text(encoding="utf-8")
+        self.assertIn("<noscript>", html)
+        self.assertIn("glosario.md", html)
+        self.assertIn("Vista sin JavaScript", html)
+
     def test_payload_counts(self) -> None:
         html = PAGE.read_text(encoding="utf-8")
         raw = html.split('<script id="wsp-glossary" type="application/json">')[1].split("</script>")[0]
