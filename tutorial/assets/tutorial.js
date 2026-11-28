@@ -249,6 +249,24 @@
   if (modeBtn){
     modeBtn.addEventListener('click', ()=>applyMode(!document.body.classList.contains('deep-mode')));
   }
+  // --- responsive menu ---
+  (function(){
+    const toggle = document.getElementById('menu-toggle');
+    const menu = document.getElementById('primary-menu');
+    if (!toggle || !menu) return;
+    function setOpen(open){
+      menu.classList.toggle('open', open);
+      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      toggle.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
+    }
+    toggle.addEventListener('click', (e)=>{ e.stopPropagation(); setOpen(!menu.classList.contains('open')); });
+    menu.querySelectorAll('a').forEach(a=>a.addEventListener('click', ()=>setOpen(false)));
+    document.addEventListener('click', (e)=>{
+      if (!menu.contains(e.target) && !toggle.contains(e.target)) setOpen(false);
+    });
+    document.addEventListener('keydown', (e)=>{ if (e.key === 'Escape') setOpen(false); });
+    window.addEventListener('resize', ()=>{ if (window.innerWidth > 640) setOpen(false); });
+  })();
   // --- progressive unlocking ---
   (function(){
     const p = loadProgress();
