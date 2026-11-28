@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -34,6 +35,34 @@ class TutorialSmokeTests(unittest.TestCase):
         self.assertIn("Predicción antes de revelar", text)
         self.assertIn("Validación de cambios", text)
         self.assertIn("validateChanged", text)
+
+    def test_session_structure_is_consistent(self) -> None:
+        sessions = sorted((TUTORIAL / "sessions").glob("*.html"))
+        self.assertEqual(len(sessions), 4)
+        for page in sessions:
+            text = page.read_text(encoding="utf-8")
+            self.assertIn('lang="es"', text)
+            self.assertIn("Content-Security-Policy", text)
+            self.assertIn("Contenido de la sesión", text)  # h2 for accessibility
+            self.assertNotIn("los 4 pasos", text)
+            self.assertNotIn("los 5 pasos", text)
+            steps = re.findall(r'data-step="([^"]+)"', text)
+            self.assertGreaterEqual(len(steps), 7, page.name)
+            for inp in re.findall(r"<input\b[^>]*>", text):
+                match = re.search(r'id="([^"]+)"', inp)
+                self.assertIsNotNone(match, page.name)
+                self.assertIn(
+                    f'<label class="sr-only" for="{match.group(1)}"',
+                    text,
+                    page.name,
+                )
+
+    def test_validation_expectations_match_labs(self) -> None:
+        s2 = (TUTORIAL / "sessions" / "02-diff-edicion.html").read_text(encoding="utf-8")
+        s3 = (TUTORIAL / "sessions" / "03-controles.html").read_text(encoding="utf-8")
+        self.assertIn("validateChanged('valchanged',1,'valchangedfb')", s2)
+        self.assertIn("validateChanged('valchanged3',6,'valchanged3fb')", s3)
+        self.assertIn("laboratorio <code>projection</code>", s3)
 
     def test_js_has_progressive_unlock_and_metrics(self) -> None:
         text = (TUTORIAL / "assets" / "tutorial.js").read_text(encoding="utf-8")
