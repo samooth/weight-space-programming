@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const wsp = @import("wsp.zig");
+const matmul = @import("matmul.zig");
 const hooks_mod = @import("hooks.zig");
 
 pub const Activation = enum { relu, tanh, gelu, sigmoid, identity };
@@ -82,12 +83,14 @@ pub fn forwardWithHooks(
         const in_dim = layer.weight.shape[1];
         const next = try allocator.alloc(f32, out_dim);
         errdefer allocator.free(next);
-        for (0..out_dim) |r| {
-            var sum: f32 = 0;
-            const base = r * in_dim;
-            for (0..in_dim) |c| sum += layer.weight.values[base + c] * current[c];
-            if (layer.bias) |b| sum += b.values[r];
-            next[r] = if (li + 1 < layers.len) activate(sum, kind) else sum;
+        matmul.matvec(
+            next,
+            layer.weight.values,
+            current,
+            if (layer.bias) |b| b.values else null,
+        );
+        if (li + 1 < layers.len) {
+            for (next) |*value| value.* = activate(value.*, kind);
         }
         hooks.layer(.{
             .layer_index = li,

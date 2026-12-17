@@ -20,6 +20,7 @@ const std = @import("std");
 const wsp = @import("wsp.zig");
 const probe = @import("probe.zig");
 const hooks_mod = @import("hooks.zig");
+const matmul = @import("matmul.zig");
 
 pub const Config = struct {
     n_layer: usize,
@@ -148,15 +149,12 @@ fn gelu(x: f32) f32 {
 }
 
 fn linear(input: []const f32, weight: *wsp.Tensor, bias: ?*wsp.Tensor, out: []f32) void {
-    const out_dim = weight.shape[0];
-    const in_dim = weight.shape[1];
-    for (0..out_dim) |o| {
-        var sum: f32 = 0;
-        const base = o * in_dim;
-        for (0..in_dim) |i| sum += weight.values[base + i] * input[i];
-        if (bias) |b| sum += b.values[o];
-        out[o] = sum;
-    }
+    matmul.matvec(
+        out[0..weight.shape[0]],
+        weight.values,
+        input,
+        if (bias) |b| b.values else null,
+    );
 }
 
 fn require2D(bundle: *wsp.Bundle, name: []const u8) !*wsp.Tensor {

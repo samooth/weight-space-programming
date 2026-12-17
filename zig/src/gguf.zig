@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const dequant = @import("dequant.zig");
+const quantize = @import("quantize.zig");
 
 pub const TensorInfo = struct {
     name: []const u8,
@@ -145,6 +146,7 @@ pub fn readInfo(allocator: std.mem.Allocator, data: []const u8) !Info {
     const magic = try r.bytes(4);
     if (!std.mem.eql(u8, magic, "GGUF")) return error.InvalidGguf;
     const version = try r.u32le();
+    if (version != 2 and version != 3) return error.UnsupportedGgufVersion;
     const tensor_count = try r.u64le();
     const metadata_count = try r.u64le();
 
@@ -219,6 +221,8 @@ pub fn tensorValues(
     return out;
 }
 
+pub const Quant = enum { f32, q8_0 };
+
 pub const WriteTensor = struct {
     name: []const u8,
     shape: []const usize,
@@ -250,6 +254,7 @@ pub fn writeBundle(
     io: std.Io,
     arch: []const u8,
     meta: ?*const std.StringHashMap(f64),
+    quant: Quant,
 ) !void {
     var out = std.ArrayList(u8).empty;
     defer out.deinit(allocator);
@@ -315,19 +320,29 @@ pub fn writeBundle(
         try appendString(allocator, &out, t.name);
         try appendU32(allocator, &out, @intCast(t.shape.len));
         for (0..t.shape.len) |i| try appendU64(allocator, &out, t.shape[t.shape.len - 1 - i]);
-        try appendU32(allocator, &out, 0); // F32
-        try appendU64(allocator, &out, offset);
         var numel: usize = 1;
         for (t.shape) |d| numel *= d;
-        offset += @intCast(numel * 4);
+        // Keep vectors (norms, biases) in F32, like llama.cpp does.
+        const use_q8 = quant == .q8_0 and t.shape.len == 2 and numel % quantize.QK8_0 == 0;
+        try appendU32(allocator, &out, if (use_q8) 8 else 0); // Q8_0 or F32
+        try appendU64(allocator, &out, offset);
+        offset += @intCast(if (use_q8) quantize.q8_0ByteLen(numel) else numel * 4);
     }
     while (out.items.len % 32 != 0) try out.append(allocator, 0);
     for (tensors) |t| {
-        for (t.values) |v| {
-            const bits: u32 = @bitCast(v);
-            var buf: [4]u8 = undefined;
-            std.mem.writeInt(u32, &buf, bits, .little);
-            try out.appendSlice(allocator, &buf);
+        var numel: usize = 1;
+        for (t.shape) |d| numel *= d;
+        if (quant == .q8_0 and t.shape.len == 2 and numel % quantize.QK8_0 == 0) {
+            const encoded = try quantize.quantizeQ8_0(allocator, t.values);
+            defer allocator.free(encoded);
+            try out.appendSlice(allocator, encoded);
+        } else {
+            for (t.values) |v| {
+                const bits: u32 = @bitCast(v);
+                var buf: [4]u8 = undefined;
+                std.mem.writeInt(u32, &buf, bits, .little);
+                try out.appendSlice(allocator, &buf);
+            }
         }
     }
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.items });
@@ -347,4 +362,55 @@ pub fn freeInfo(allocator: std.mem.Allocator, info: *Info) void {
         allocator.free(t.dims);
     }
     info.tensors.deinit(allocator);
+}
+
+test "readInfo rejects malformed headers" {
+    const allocator = std.testing.allocator;
+    try std.testing.expectError(error.TruncatedGguf, readInfo(allocator, ""));
+
+    var buf: [24]u8 = undefined;
+    @memcpy(buf[0..4], "NOPE");
+    std.mem.writeInt(u32, buf[4..8], 3, .little);
+    std.mem.writeInt(u64, buf[8..16], 0, .little);
+    std.mem.writeInt(u64, buf[16..24], 0, .little);
+    try std.testing.expectError(error.InvalidGguf, readInfo(allocator, &buf));
+
+    @memcpy(buf[0..4], "GGUF");
+    std.mem.writeInt(u32, buf[4..8], 99, .little);
+    try std.testing.expectError(error.UnsupportedGgufVersion, readInfo(allocator, &buf));
+
+    std.mem.writeInt(u32, buf[4..8], 3, .little);
+    std.mem.writeInt(u64, buf[8..16], 1_000_000, .little);
+    std.mem.writeInt(u64, buf[16..24], 1_000_000, .little);
+    try std.testing.expectError(error.TruncatedGguf, readInfo(allocator, &buf));
+}
+
+test "tensorValues validates dtype, blocks and bounds" {
+    const allocator = std.testing.allocator;
+    var info = Info{
+        .version = 3,
+        .metadata_count = 0,
+        .tensors = .empty,
+        .metadata = std.StringHashMap(MetaValue).init(allocator),
+        .alignment = 32,
+        .data_start = 64,
+    };
+    defer info.metadata.deinit();
+
+    const data = std.mem.zeroes([256]u8);
+    var dims4 = [_]u64{4};
+    const good = TensorInfo{ .name = "w", .dims = &dims4, .dtype = 1, .offset = 0 };
+    const values = try tensorValues(allocator, &data, info, good);
+    defer allocator.free(values);
+    try std.testing.expectEqual(@as(usize, 4), values.len);
+
+    const far = TensorInfo{ .name = "w", .dims = &dims4, .dtype = 1, .offset = 10_000 };
+    try std.testing.expectError(error.TruncatedGguf, tensorValues(allocator, &data, info, far));
+
+    const bad_type = TensorInfo{ .name = "w", .dims = &dims4, .dtype = 16, .offset = 0 };
+    try std.testing.expectError(error.UnsupportedGgufDtype, tensorValues(allocator, &data, info, bad_type));
+
+    var dims10 = [_]u64{10};
+    const unaligned = TensorInfo{ .name = "w", .dims = &dims10, .dtype = 8, .offset = 0 };
+    try std.testing.expectError(error.InvalidGgufTensor, tensorValues(allocator, &data, info, unaligned));
 }

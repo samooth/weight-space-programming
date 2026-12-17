@@ -210,6 +210,15 @@ conserva la metadata de arquitectura (`n_head`, `n_head_kv`, `n_ctx`,
 `rope_theta`, `rms_eps`...), necesaria para que el modelo editado siga
 funcionando.
 
-Limitaciones restantes: el writer GGUF emite F32; no hay `serve`/MCP/bench en
-Zig; `jspace` solo acepta entradas densas (MLP); head_dim debe ser
-`hidden / n_head`; los tipos IQ/TQ no están soportados.
+Rendimiento: matmul vectorizado portable (`matmul.zig`, `@Vector` de 8 carriles).
+La generación A/B de 16 tokens baja de 18,5 s (Debug) a 3,8 s (ReleaseFast),
+con salida idéntica.
+
+Writer GGUF con cuantización Q8_0 opcional (`edit --quant q8_0`): los tensores
+2-D se cuantizan por bloques de 32 y los vectores (normas, sesgos) se mantienen
+en F32, como hace llama.cpp. Medido en SmolLM2 editado: 137 MB frente a 514 MB,
+coseno de logits 0,99994, mismo top-5 y generación idéntica con la misma semilla.
+
+Limitaciones restantes: no hay cuantización Q4_K en el writer; no hay
+`serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
+debe ser `hidden / n_head`; los tipos IQ/TQ no están soportados.

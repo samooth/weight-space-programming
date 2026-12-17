@@ -8,7 +8,10 @@ const tokenizer_mod = @import("tokenizer.zig");
 const ab_page = @import("ab_page.zig");
 
 fn writeOut(io: std.Io, text: []const u8) !void {
-    try std.Io.File.stdout().writeStreamingAll(io, text);
+    std.Io.File.stdout().writeStreamingAll(io, text) catch |err| switch (err) {
+        error.BrokenPipe => return,
+        else => return err,
+    };
 }
 
 fn writeErr(io: std.Io, text: []const u8) !void {
@@ -149,6 +152,28 @@ fn appendMicroscopeView(
     try list.appendSlice(allocator, "}}");
 }
 
+fn commandUsage(cmd: []const u8) ?[]const u8 {
+    const entries = [_][2][]const u8{
+        .{ "info", "wspz info FILE.gguf" },
+        .{ "fingerprint", "wspz fingerprint FILE" },
+        .{ "manifest", "wspz manifest FILE" },
+        .{ "inspect", "wspz inspect FILE" },
+        .{ "diff", "wspz diff A B" },
+        .{ "audit", "wspz audit FILE --against MANIFEST" },
+        .{ "probe", "wspz probe FILE INPUT|--text TEXT [--top-k N] [--max-passes N] [--json]" },
+        .{ "tokenize", "wspz tokenize FILE --text TEXT" },
+        .{ "detokenize", "wspz detokenize FILE --ids IDS" },
+        .{ "generate", "wspz generate FILE (--ids IDS|--text TEXT) [-n N] [--temperature T] [--top-k-sample K] [--seed S] [--compare OTHER] [--out PAGE]" },
+        .{ "edit", "wspz edit FILE --op OP --tensor NAME --out OUT [--other FILE] [--alpha F|--tensors NAMES] [--quant f32|q8_0]" },
+        .{ "jspace", "wspz jspace FILE INPUT [--suggest N]" },
+        .{ "microscope", "wspz microscope FILE INPUT [--compare OTHER] --out PAGE [--template FILE]" },
+    };
+    for (entries) |entry| {
+        if (std.mem.eql(u8, cmd, entry[0])) return entry[1];
+    }
+    return null;
+}
+
 fn loadAny(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !wsp.Bundle {
     if (std.mem.endsWith(u8, path, ".gguf")) return wsp.loadGGUF(io, allocator, path);
     return wsp.loadBundle(io, allocator, path);
@@ -202,6 +227,14 @@ pub fn main(init: std.process.Init) !void {
         std.process.exit(2);
     }
     const cmd = args[1];
+
+    if (args.len >= 3 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) {
+        if (commandUsage(cmd)) |usage| {
+            try writeOut(io, usage);
+            try writeOut(io, "\n");
+            return;
+        }
+    }
 
     if (std.mem.eql(u8, cmd, "--help") or std.mem.eql(u8, cmd, "-h")) {
         try writeOut(
@@ -270,10 +303,12 @@ pub fn main(init: std.process.Init) !void {
         defer bundle.deinit();
         for (bundle.tensors.items) |t| {
             const s = t.stats();
+            const shape = try t.shapeString(allocator);
+            defer allocator.free(shape);
             const line = try std.fmt.allocPrint(
                 allocator,
-                "{s} shape=({d}) params={d} norm={d:.6} mean={d:.6} std={d:.6} sparsity={d:.6}\n",
-                .{ t.name, t.shape[0], t.numel(), s.l2_norm, s.mean, s.std, s.sparsity },
+                "{s} shape={s} params={d} norm={d:.6} mean={d:.6} std={d:.6} sparsity={d:.6}\n",
+                .{ t.name, shape, t.numel(), s.l2_norm, s.mean, s.std, s.sparsity },
             );
             try writeOut(io, line);
         }
@@ -677,6 +712,10 @@ pub fn main(init: std.process.Init) !void {
             try writeErr(io, "--out required\n");
             std.process.exit(2);
         };
+        const quant: gguf.Quant = if (flagValue(args, "--quant")) |value|
+            (if (std.mem.eql(u8, value, "q8_0")) .q8_0 else .f32)
+        else
+            .f32;
         var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
 
@@ -729,7 +768,7 @@ pub fn main(init: std.process.Init) !void {
             if (std.mem.endsWith(u8, write_path, ".gguf")) {
                 var tensors = try allocator.alloc(gguf.WriteTensor, bundle.tensors.items.len);
                 for (bundle.tensors.items, 0..) |t, i| tensors[i] = .{ .name = t.name, .shape = t.shape, .values = t.values };
-                try gguf.writeBundle(allocator, tensors, write_path, io, bundle.architecture orelse "llama", &bundle.meta);
+                try gguf.writeBundle(allocator, tensors, write_path, io, bundle.architecture orelse "llama", &bundle.meta, quant);
                 const manifest_path = try std.fmt.allocPrint(allocator, "{s}.manifest.json", .{write_path});
                 const manifest = try std.fmt.allocPrint(allocator, "{{\"tool\":\"wspz\",\"operator\":\"{s}\",\"result\":{{\"fingerprint\":\"{s}\"}},\"verification\":{{\"status\":\"not_run\"}}}}\n", .{ op, fp_merged });
                 try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = manifest_path, .data = manifest });
@@ -821,7 +860,7 @@ pub fn main(init: std.process.Init) !void {
             for (bundle.tensors.items, 0..) |t, i| {
                 tensors[i] = .{ .name = t.name, .shape = t.shape, .values = t.values };
             }
-            try gguf.writeBundle(allocator, tensors, out_path, io, bundle.architecture orelse "llama", &bundle.meta);
+            try gguf.writeBundle(allocator, tensors, out_path, io, bundle.architecture orelse "llama", &bundle.meta, quant);
             const manifest_path = try std.fmt.allocPrint(allocator, "{s}.manifest.json", .{out_path});
             const manifest = try std.fmt.allocPrint(
                 allocator,

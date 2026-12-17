@@ -1,11 +1,64 @@
-# TODO — WSP pendientes
+# TODO — WSP
 
-Estado actualizado al 2026-11-17: **todas las tareas completadas** (v0.5.0, 130 tests).
+Estado: `main` estable (Python, 182 tests) · `zig-native` experimental (motor Zig,
+20 tests + paridad). Última actualización: 2026-12-17.
 
-- [x] 1. Safetensors fragmentados + resolución de checkpoints HF
-- [x] 2. `bench` — WSP-Bench runner (tareas, métricas, registros)
-- [x] 3. Wrapper MCP para exponer las herramientas a agentes
-- [x] 4. Presupuestos exactos por tokenizer en `render`
-- [x] 5. Renders en streaming para modelos grandes
-- [x] 6. Mejoras de UI/UX del tutorial (responsive, accesibilidad)
-- [x] 7. Integración de microscopio con `wsp serve` (endpoint `/api/microscope`)
+Historial completado (v0.5.0): safetensors fragmentados/HF checkpoints, `bench`,
+MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutorial,
+`/api/microscope` en `serve`.
+
+## P0 — corrección y deuda inmediata
+
+- [x] `wspz inspect` debe imprimir la forma completa (`(4, 3)`, no `(4)`).
+- [x] `--help` real por subcomando en `wspz`.
+- [x] Tests de GGUF malformado (cabecera truncada, conteos gigantes, tipo
+  desconocido, shard fuera de rango) sin pánicos.
+- [ ] Tests unitarios del transformer (GQA, RoPE, SwiGLU) en `zig build test`.
+- [ ] Limpiar artefactos GGUF temporales de `tools/artifacts/`.
+
+## P1 — rendimiento y capacidad
+
+- [x] Matmul vectorizado en Zig (`@Vector`, portable).
+- [x] Writer GGUF cuantizado Q8_0 (Q4_K pendiente).
+- [ ] KV cache eficiente (bloques, K/V cuantizadas, liberación).
+- [ ] Muestreo completo (top-p, min-p, repetition penalty).
+- [ ] `head_dim` arbitrario (Gemma).
+- [ ] Activaciones y logit lens en el microscopio Zig.
+
+## P2 — compatibilidad y ecosistema
+
+- [ ] Tipos IQ/TQ (portar tablas con atribución).
+- [ ] `jspace` para transformer (Jacobiano respecto a embeddings).
+- [ ] `serve` / MCP / `bench` en Zig.
+- [ ] Batching / varias secuencias.
+- [ ] MoE y arquitecturas híbridas (Qwen3.5, DeepSeek).
+- [ ] Búsqueda de dirección para edits (jspace → medir con bench).
+
+## Toolbench Python (`main`)
+
+- [ ] Sharded GGUF en Python (`open_gguf` multi-archivo).
+- [ ] MIME de `.md` en el servidor (config del host).
+- [ ] Endpoints `/api/gguf` y `/api/jspace` en `wsp serve`.
+- [ ] Más tests de `audit --against` con manifiestos reales.
+
+## Investigación
+
+- [ ] Repetir el experimento 8 a nuestra escala (dirección que rompa un bucle).
+- [ ] Controles y semillas múltiples con intervalos de confianza.
+- [ ] Escribir el caso completo en `experiments/`.
+- [ ] Piloto humano del microscopio.
+
+## Tutorial y documentación
+
+- [ ] Sección sobre muestreo y demo A/B.
+- [ ] Glosario: GGUF, KV cache, RoPE, RMSNorm, greedy, temperatura.
+- [ ] Documentar la rama Zig en el README raíz al fusionar.
+
+## Ops / repo
+
+- [ ] Estrategia de ramas: `main` estable, `zig-native` experimental.
+- [ ] CI para `zig build test` y `parity.sh`.
+
+## En curso
+
+- [x] Top 3: P0 (inspect/help/tests), matmul vectorizado, writer GGUF Q8_0.

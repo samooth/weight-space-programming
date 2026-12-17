@@ -6,6 +6,8 @@ test {
     _ = @import("gguf.zig");
     _ = @import("dequant.zig");
     _ = @import("tokenizer.zig");
+    _ = @import("matmul.zig");
+    _ = @import("quantize.zig");
     _ = @import("hooks.zig");
     _ = @import("transformer.zig");
 }
