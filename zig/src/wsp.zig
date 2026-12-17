@@ -8,7 +8,7 @@ const Sha256 = std.crypto.hash.sha2.Sha256;
 
 /// Metadata keys kept in memory (static strings so the map never owns keys).
 pub const META_KEYS = [_][]const u8{
-    "n_head", "n_head_kv", "n_ctx", "n_layer", "n_embd", "n_ff", "vocab_size", "rope_theta",
+    "n_head", "n_head_kv", "n_ctx", "n_layer", "n_embd", "n_ff", "vocab_size", "rope_theta", "rms_eps",
 };
 
 pub const Tensor = struct {
@@ -218,6 +218,7 @@ pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bun
         .{ .gguf = "embedding_length", .wsp = "n_embd" },
         .{ .gguf = "feed_forward_length", .wsp = "n_ff" },
         .{ .gguf = "rope.freq_base", .wsp = "rope_theta" },
+        .{ .gguf = "attention.layer_norm_rms_epsilon", .wsp = "rms_eps" },
     };
     for (mapping) |item| {
         const key = try std.fmt.allocPrint(allocator, "{s}.{s}", .{ arch, item.gguf });
@@ -228,8 +229,9 @@ pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bun
 
     for (info.tensors.items) |t| {
         const values = try gguf.tensorValues(allocator, data, info, t);
+        // GGUF stores dims innermost-first; reverse to NumPy order.
         const shape = try allocator.alloc(usize, t.dims.len);
-        for (t.dims, 0..) |d, i| shape[i] = @intCast(d);
+        for (t.dims, 0..) |d, i| shape[shape.len - 1 - i] = @intCast(d);
         try bundle.tensors.append(allocator, .{
             .name = try allocator.dupe(u8, t.name),
             .shape = shape,

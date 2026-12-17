@@ -30,23 +30,32 @@ pub const Config = struct {
     vocab: usize,
     n_ff: usize,
     rope_theta: f32 = 10000.0,
+    rms_eps: f32 = 1e-6,
 };
 
 pub fn isTransformer(bundle: *wsp.Bundle) bool {
-    return bundle.get("tok_emb.weight") != null and bundle.get("blocks.0.attn.qkv.weight") != null;
+    if (pick(bundle, "tok_emb.weight", "token_embd.weight") == null) return false;
+    return pick(bundle, "blocks.0.attn.qkv.weight", "blk.0.attn_q.weight") != null;
+}
+
+/// Look up an IR tensor name, falling back to its GGUF (llama.cpp) name.
+fn pick(bundle: *wsp.Bundle, ir: []const u8, gguf_name: []const u8) ?*wsp.Tensor {
+    return bundle.get(ir) orelse bundle.get(gguf_name);
 }
 
 pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
-    const tok = bundle.get("tok_emb.weight") orelse return error.NotTransformer;
+    const tok = pick(bundle, "tok_emb.weight", "token_embd.weight") orelse return error.NotTransformer;
     if (tok.shape.len != 2) return error.NotTransformer;
     const vocab = tok.shape[0];
     const d = tok.shape[1];
 
     var n_layer: usize = 0;
     while (true) : (n_layer += 1) {
-        const name = try std.fmt.allocPrint(allocator, "blocks.{d}.attn.qkv.weight", .{n_layer});
-        defer allocator.free(name);
-        if (bundle.get(name) == null) break;
+        const fused = try std.fmt.allocPrint(allocator, "blocks.{d}.attn.qkv.weight", .{n_layer});
+        defer allocator.free(fused);
+        const split = try std.fmt.allocPrint(allocator, "blk.{d}.attn_q.weight", .{n_layer});
+        defer allocator.free(split);
+        if (bundle.get(fused) == null and bundle.get(split) == null) break;
     }
     if (n_layer == 0) return error.NotTransformer;
 
@@ -55,13 +64,14 @@ pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
     const heads_kv = bundle.metaInt("n_head_kv") orelse heads;
     if (heads_kv == 0 or heads % heads_kv != 0) return error.InvalidHeadCount;
     const ctx = bundle.metaInt("n_ctx") orelse 1024;
-    const ff = if (bundle.get("blocks.0.mlp.fc.weight")) |fc|
+    const ff = if (pick(bundle, "blocks.0.mlp.fc.weight", "blk.0.ffn_up.weight")) |fc|
         (if (fc.shape.len == 2) fc.shape[0] else 0)
-    else if (bundle.get("blocks.0.mlp.gate.weight")) |gate|
+    else if (pick(bundle, "blocks.0.mlp.gate.weight", "blk.0.ffn_gate.weight")) |gate|
         (if (gate.shape.len == 2) gate.shape[0] else 0)
     else
         0;
     const rope_theta: f32 = if (bundle.meta.get("rope_theta")) |value| @floatCast(value) else 10000.0;
+    const rms_eps: f32 = if (bundle.meta.get("rms_eps")) |value| @floatCast(value) else 1e-6;
     return .{
         .n_layer = n_layer,
         .n_head = heads,
@@ -71,6 +81,7 @@ pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
         .vocab = vocab,
         .n_ff = ff,
         .rope_theta = rope_theta,
+        .rms_eps = rms_eps,
     };
 }
 
@@ -99,16 +110,15 @@ fn erf(x_in: f32) f32 {
     return @floatCast(sign * y);
 }
 
-fn rmsNorm(values: []f32, weight: []const f32, out: []f32) void {
-    const eps: f32 = 1e-6;
+fn rmsNorm(values: []f32, weight: []const f32, out: []f32, eps: f32) void {
     var sum_sq: f32 = 0;
     for (values) |v| sum_sq += v * v;
     const inv = 1.0 / @sqrt(sum_sq / @as(f32, @floatFromInt(values.len)) + eps);
     for (values, 0..) |v, i| out[i] = v * inv * weight[i];
 }
 
-fn norm(values: []f32, weight: []const f32, bias: ?[]const f32, out: []f32) void {
-    if (bias) |b| layerNorm(values, weight, b, out) else rmsNorm(values, weight, out);
+fn norm(values: []f32, weight: []const f32, bias: ?[]const f32, out: []f32, rms_eps: f32) void {
+    if (bias) |b| layerNorm(values, weight, b, out) else rmsNorm(values, weight, out, rms_eps);
 }
 
 fn silu(x: f32) f32 {
@@ -158,6 +168,23 @@ fn require2D(bundle: *wsp.Bundle, name: []const u8) !*wsp.Tensor {
     return tensor;
 }
 
+fn requireAlias(
+    bundle: *wsp.Bundle,
+    ir: []const u8,
+    comptime pattern: []const u8,
+    layer: usize,
+    allocator: std.mem.Allocator,
+) !*wsp.Tensor {
+    const alias = try std.fmt.allocPrint(allocator, pattern, .{layer});
+    defer allocator.free(alias);
+    const tensor = pick(bundle, ir, alias) orelse {
+        std.debug.print("missing tensor: {s} / {s}\n", .{ ir, alias });
+        return error.MissingTensor;
+    };
+    if (tensor.shape.len != 2) return error.InvalidTensorShape;
+    return tensor;
+}
+
 /// Run the transformer and return the logits of the last token.
 pub fn forwardLogits(
     allocator: std.mem.Allocator,
@@ -175,9 +202,12 @@ pub fn forwardLogits(
     defer arena.deinit();
     const a = arena.allocator();
 
-    const tok_emb = try require2D(bundle, "tok_emb.weight");
+    const tok_emb = pick(bundle, "tok_emb.weight", "token_embd.weight") orelse {
+        std.debug.print("missing tensor: tok_emb.weight / token_embd.weight\n", .{});
+        return error.MissingTensor;
+    };
     if (tok_emb.shape[0] < config.vocab or tok_emb.shape[1] != d) return error.InvalidTensorShape;
-    const head = bundle.get("head.weight") orelse tok_emb;
+    const head = pick(bundle, "head.weight", "output.weight") orelse tok_emb;
     if (head.shape.len != 2 or head.shape[1] != d) return error.InvalidTensorShape;
 
     // (seq, d) hidden states.
@@ -186,8 +216,8 @@ pub fn forwardLogits(
         if (token >= config.vocab) return error.TokenOutOfRange;
         for (0..d) |i| hidden[pos * d + i] = tok_emb.values[token * d + i];
     }
-    const has_pos = bundle.get("pos_emb.weight") != null;
-    if (bundle.get("pos_emb.weight")) |pos_emb| {
+    const has_pos = pick(bundle, "pos_emb.weight", "position_embd.weight") != null;
+    if (pick(bundle, "pos_emb.weight", "position_embd.weight")) |pos_emb| {
         if (pos_emb.shape.len != 2 or pos_emb.shape[1] != d or pos_emb.shape[0] < seq) return error.InvalidTensorShape;
         for (0..seq) |pos| {
             for (0..d) |i| hidden[pos * d + i] += pos_emb.values[pos * d + i];
@@ -224,23 +254,42 @@ pub fn forwardLogits(
         const fc_b_name = try std.fmt.allocPrint(a, "blocks.{d}.mlp.fc.bias", .{layer});
         const proj_b_name = try std.fmt.allocPrint(a, "blocks.{d}.mlp.proj.bias", .{layer});
 
-        const qkv_w = try require2D(bundle, qkv_name);
-        const out_w = try require2D(bundle, out_name);
-        const ln1_w = bundle.get(ln1_w_name) orelse return error.MissingTensor;
-        const ln2_w = bundle.get(ln2_w_name) orelse return error.MissingTensor;
-        const fc_w = try require2D(bundle, fc_name);
+        const q_name = try std.fmt.allocPrint(a, "blk.{d}.attn_q.weight", .{layer});
+        const k_name = try std.fmt.allocPrint(a, "blk.{d}.attn_k.weight", .{layer});
+        const v_name = try std.fmt.allocPrint(a, "blk.{d}.attn_v.weight", .{layer});
+        const qkv_w: ?*wsp.Tensor = bundle.get(qkv_name);
+        const q_w: ?*wsp.Tensor = pick(bundle, "", q_name);
+        const k_w: ?*wsp.Tensor = pick(bundle, "", k_name);
+        const v_w: ?*wsp.Tensor = pick(bundle, "", v_name);
+        if (qkv_w == null and (q_w == null or k_w == null or v_w == null)) return error.MissingTensor;
+
+        const out_w = try requireAlias(bundle, out_name, "blk.{d}.attn_output.weight", layer, a);
+        const ln1_w = pick(bundle, ln1_w_name, try std.fmt.allocPrint(a, "blk.{d}.attn_norm.weight", .{layer})) orelse return error.MissingTensor;
+        const ln2_w = pick(bundle, ln2_w_name, try std.fmt.allocPrint(a, "blk.{d}.ffn_norm.weight", .{layer})) orelse return error.MissingTensor;
+        const fc_w = try requireAlias(bundle, fc_name, "blk.{d}.ffn_up.weight", layer, a);
         const gate_name = try std.fmt.allocPrint(a, "blocks.{d}.mlp.gate.weight", .{layer});
         const gate_b_name = try std.fmt.allocPrint(a, "blocks.{d}.mlp.gate.bias", .{layer});
-        const gate_w: ?*wsp.Tensor = bundle.get(gate_name);
-        const proj_w = try require2D(bundle, proj_name);
-        if (qkv_w.shape[1] != d or out_w.shape[1] != q_dim or fc_w.shape[1] != d or proj_w.shape[0] != d) return error.InvalidTensorShape;
-        if (qkv_w.shape[0] < q_dim + 2 * kv_dim) return error.InvalidTensorShape;
+        const gate_w: ?*wsp.Tensor = pick(bundle, gate_name, try std.fmt.allocPrint(a, "blk.{d}.ffn_gate.weight", .{layer}));
+        const proj_w = try requireAlias(bundle, proj_name, "blk.{d}.ffn_down.weight", layer, a);
+        if (out_w.shape[1] != q_dim or fc_w.shape[1] != d or proj_w.shape[0] != d) return error.InvalidTensorShape;
+        if (qkv_w) |w| {
+            if (w.shape[1] != d or w.shape[0] < q_dim + 2 * kv_dim) return error.InvalidTensorShape;
+        }
+        if (q_w) |w| if (w.shape[1] != d or w.shape[0] != q_dim) return error.InvalidTensorShape;
+        if (k_w) |w| if (w.shape[1] != d or w.shape[0] != kv_dim) return error.InvalidTensorShape;
+        if (v_w) |w| if (w.shape[1] != d or w.shape[0] != kv_dim) return error.InvalidTensorShape;
 
         @memset(attn_map, 0);
         for (0..seq) |pos| {
             const x = hidden[pos * d ..][0..d];
-            norm(x, ln1_w.values, if (bundle.get(ln1_b_name)) |b| b.values else null, normed);
-            linear(normed, qkv_w, if (bundle.get(qkv_b_name)) |b| b else null, qkv);
+            norm(x, ln1_w.values, if (bundle.get(ln1_b_name)) |b| b.values else null, normed, config.rms_eps);
+            if (qkv_w) |w| {
+                linear(normed, w, if (bundle.get(qkv_b_name)) |b| b else null, qkv);
+            } else {
+                linear(normed, q_w.?, null, qkv[0..q_dim]);
+                linear(normed, k_w.?, null, qkv[q_dim .. q_dim + kv_dim]);
+                linear(normed, v_w.?, null, qkv[q_dim + kv_dim .. q_dim + 2 * kv_dim]);
+            }
             const q = qkv[0..q_dim];
             const k = qkv[q_dim .. q_dim + kv_dim];
             const v = qkv[q_dim + kv_dim .. q_dim + 2 * kv_dim];
@@ -291,7 +340,7 @@ pub fn forwardLogits(
 
         for (0..seq) |pos| {
             const x = hidden[pos * d ..][0..d];
-            norm(x, ln2_w.values, if (bundle.get(ln2_b_name)) |b| b.values else null, normed);
+            norm(x, ln2_w.values, if (bundle.get(ln2_b_name)) |b| b.values else null, normed, config.rms_eps);
             if (gate_w) |gate| {
                 // SwiGLU: down(silu(gate(x)) * up(x)).
                 const gate_buf = try a.alloc(f32, config.n_ff);
@@ -309,9 +358,9 @@ pub fn forwardLogits(
         hooks.layer(.{ .layer_index = layer, .input_dim = d, .output_dim = d }, hidden[(seq - 1) * d ..][0..d]);
     }
 
-    const ln_f_w = bundle.get("ln_f.weight") orelse return error.MissingTensor;
+    const ln_f_w = pick(bundle, "ln_f.weight", "output_norm.weight") orelse return error.MissingTensor;
     const last = hidden[(seq - 1) * d ..][0..d];
-    norm(last, ln_f_w.values, if (bundle.get("ln_f.bias")) |b| b.values else null, normed);
+    norm(last, ln_f_w.values, if (bundle.get("ln_f.bias")) |b| b.values else null, normed, config.rms_eps);
 
     const vocab_out = head.shape[0];
     const logits = try allocator.alloc(f32, vocab_out);

@@ -177,7 +177,7 @@ pub fn readInfo(allocator: std.mem.Allocator, data: []const u8) !Info {
 }
 
 /// Read one tensor's raw values and convert them to f32.
-/// Supported GGUF types: F64 (0), F32 (1), F16 (2), BF16 (32).
+/// Supported GGUF types: F32 (0), F16 (1), F64 (28), BF16 (30).
 pub fn tensorValues(
     allocator: std.mem.Allocator,
     file_data: []const u8,
@@ -186,11 +186,12 @@ pub fn tensorValues(
 ) ![]f32 {
     var numel: usize = 1;
     for (tensor.dims) |d| numel *= @intCast(d);
+    // GGML type ids: 0=F32, 1=F16, 28=F64, 30=BF16 (others are block quants).
     const element_size: usize = switch (tensor.dtype) {
-        0 => 8,
-        1 => 4,
-        2 => 2,
-        32 => 2,
+        0 => 4,
+        1 => 2,
+        28 => 8,
+        30 => 2,
         else => return error.UnsupportedGgufDtype,
     };
     const start = info.data_start + @as(usize, @intCast(tensor.offset));
@@ -200,21 +201,21 @@ pub fn tensorValues(
     const bytes = file_data[start..end];
     switch (tensor.dtype) {
         0 => for (0..numel) |i| {
+            const b = bytes[i * 4 ..][0..4];
+            out[i] = @bitCast(std.mem.readInt(u32, @ptrCast(b.ptr), .little));
+        },
+        1 => for (0..numel) |i| {
+            const b = bytes[i * 2 ..][0..2];
+            const half: f16 = @bitCast(std.mem.readInt(u16, @ptrCast(b.ptr), .little));
+            out[i] = @floatCast(half);
+        },
+        28 => for (0..numel) |i| {
             const b = bytes[i * 8 ..][0..8];
             const bits = std.mem.readInt(u64, @ptrCast(b.ptr), .little);
             const value: f64 = @bitCast(bits);
             out[i] = @floatCast(value);
         },
-        1 => for (0..numel) |i| {
-            const b = bytes[i * 4 ..][0..4];
-            out[i] = @bitCast(std.mem.readInt(u32, @ptrCast(b.ptr), .little));
-        },
-        2 => for (0..numel) |i| {
-            const b = bytes[i * 2 ..][0..2];
-            const half: f16 = @bitCast(std.mem.readInt(u16, @ptrCast(b.ptr), .little));
-            out[i] = @floatCast(half);
-        },
-        32 => for (0..numel) |i| {
+        30 => for (0..numel) |i| {
             const b = bytes[i * 2 ..][0..2];
             const bits = std.mem.readInt(u16, @ptrCast(b.ptr), .little);
             const wide: u32 = @as(u32, bits) << 16;
@@ -273,8 +274,8 @@ pub fn writeBundle(
     for (tensors) |t| {
         try appendString(allocator, &out, t.name);
         try appendU32(allocator, &out, @intCast(t.shape.len));
-        for (t.shape) |d| try appendU64(allocator, &out, d);
-        try appendU32(allocator, &out, 1); // F32
+        for (0..t.shape.len) |i| try appendU64(allocator, &out, t.shape[t.shape.len - 1 - i]);
+        try appendU32(allocator, &out, 0); // F32
         try appendU64(allocator, &out, offset);
         var numel: usize = 1;
         for (t.shape) |d| numel *= d;

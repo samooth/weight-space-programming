@@ -53,8 +53,8 @@ off = 0
 for name, t in tensors.items():
     shape = t['shape']; vals = list(flat(t['data']))
     out += s(name) + struct.pack('<I', len(shape))
-    for d in shape: out += struct.pack('<Q', d)
-    out += struct.pack('<I', 1) + struct.pack('<Q', off)
+    for d in reversed(shape): out += struct.pack('<Q', d)
+    out += struct.pack('<I', 0) + struct.pack('<Q', off)
     off += 4 * len(vals)
 while len(out) % 32: out += b'\0'
 for t in tensors.values():
@@ -145,6 +145,25 @@ print(f'llama parity OK (max logit diff {worst:.2e})')
 PY
 else
   echo "llama fixture missing; run tools/cases/zig_tiny_llama.py"
+fi
+
+echo "== Z4: real-model parity (SmolLM2-135M F16 GGUF) =="
+REAL_MODEL=/jardin/models/SmolLM2-135M-Instruct-F16.gguf
+if [ -f "$REAL_MODEL" ]; then
+  "$WSPZ" probe "$REAL_MODEL" "1,2,3" --json > /tmp/opencode/parity_smol_zig.json
+  (cd "$ROOT" && "$PY" tools/cases/gguf_llama_reference.py "$REAL_MODEL" 1,2,3 > /tmp/opencode/parity_smol_ref.json)
+  "$PY" - <<'PY'
+import json
+import numpy as np
+zig = np.array(json.load(open('/tmp/opencode/parity_smol_zig.json'))['logits'])
+ref = np.array(json.load(open('/tmp/opencode/parity_smol_ref.json'))['logits'])
+worst = float(np.max(np.abs(zig - ref)))
+assert zig.argmax() == ref.argmax(), (zig.argmax(), ref.argmax())
+assert worst < 1e-3, worst
+print(f'smolLM2 parity OK (max logit diff {worst:.2e})')
+PY
+else
+  echo "skip: $REAL_MODEL not found"
 fi
 
 echo "== Z5: jspace top-k =="

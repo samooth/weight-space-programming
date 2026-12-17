@@ -175,6 +175,12 @@ GPT-2 (1,5e-6 de diferencia máxima de logits) y Llama (3,7e-6), con los
 fixtures `tools/examples/tiny_transformer.json` y `tiny_llama.json`, generados
 por `tools/cases/zig_tiny_transformer.py` y `zig_tiny_llama.py`.
 
+También se carga un GGUF real de llama.cpp mapeando nombres (`token_embd`,
+`blk.N.attn_q/k/v`, `ffn_gate/up/down`, `output_norm`) al IR, con q/k/v separadas
+(sin fusionarlas en memoria). Verificado con SmolLM2-135M-Instruct-F16
+(diferencia máxima de logits 2,8e-4 contra un forward NumPy independiente en
+`tools/cases/gguf_llama_reference.py`, mismo argmax).
+
 Limitaciones restantes: el writer GGUF emite F32 (carga F32/F16/BF16/F64);
 no hay tokenizer ni `serve`/MCP/bench en Zig; `jspace` solo acepta entradas
 densas (MLP); head_dim debe ser `hidden / n_head`.
