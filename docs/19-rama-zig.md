@@ -160,13 +160,21 @@ El tutorial incluye `labs/tiny_mlp_zig_microscope.html` y un enlace en el hub.
 `WspHooks` expone `on_layer` y `on_logits` con contexto opaco, siguiendo el
 patrón de `zig-ai/src/engine_api/contract.zig`.
 
-Forward transformer implementado en `transformer.zig`: embeddings (token y
-posición), LayerNorm, atención causal multi-cabeza con GQA, MLP GELU (erf),
-norma final y cabeza de salida. Paridad verificada contra un GPT-2 diminuto de
-`transformers` (diferencia máxima de logits 6,4e-6) con el fixture
-`tools/examples/tiny_transformer.json`. `wspz microscope --capture ...attention`
-emite los mapas de atención por capa/cabeza a través de `WspHooks.on_attention`.
+Forward transformer implementado en `transformer.zig`:
+
+- **GPT-2**: embeddings de token y posición aprendidos, LayerNorm, MLP GELU (erf).
+- **Llama/Qwen**: RoPE (rotate-half, `rope_theta` desde metadata) cuando no hay
+  `pos_emb`, RMSNorm cuando la norma no tiene bias, y SwiGLU cuando existe
+  `mlp.gate.weight`.
+- Atención causal multi-cabeza con GQA, norma final y cabeza de salida.
+- `wspz microscope --capture ...attention` emite los mapas de atención por
+  capa/cabeza a través de `WspHooks.on_attention`.
+
+Paridad verificada contra modelos diminutos reales de `transformers`:
+GPT-2 (1,5e-6 de diferencia máxima de logits) y Llama (3,7e-6), con los
+fixtures `tools/examples/tiny_transformer.json` y `tiny_llama.json`, generados
+por `tools/cases/zig_tiny_transformer.py` y `zig_tiny_llama.py`.
 
 Limitaciones restantes: el writer GGUF emite F32 (carga F32/F16/BF16/F64);
-no hay RoPE (posiciones aprendidas) ni tokenizer en Zig; `jspace` solo acepta
-entradas densas (MLP); no hay `serve`/MCP/bench en Zig.
+no hay tokenizer ni `serve`/MCP/bench en Zig; `jspace` solo acepta entradas
+densas (MLP); head_dim debe ser `hidden / n_head`.

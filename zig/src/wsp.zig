@@ -217,6 +217,7 @@ pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bun
         .{ .gguf = "block_count", .wsp = "n_layer" },
         .{ .gguf = "embedding_length", .wsp = "n_embd" },
         .{ .gguf = "feed_forward_length", .wsp = "n_ff" },
+        .{ .gguf = "rope.freq_base", .wsp = "rope_theta" },
     };
     for (mapping) |item| {
         const key = try std.fmt.allocPrint(allocator, "{s}.{s}", .{ arch, item.gguf });

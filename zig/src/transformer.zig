@@ -29,6 +29,7 @@ pub const Config = struct {
     n_ctx: usize,
     vocab: usize,
     n_ff: usize,
+    rope_theta: f32 = 10000.0,
 };
 
 pub fn isTransformer(bundle: *wsp.Bundle) bool {
@@ -54,7 +55,13 @@ pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
     const heads_kv = bundle.metaInt("n_head_kv") orelse heads;
     if (heads_kv == 0 or heads % heads_kv != 0) return error.InvalidHeadCount;
     const ctx = bundle.metaInt("n_ctx") orelse 1024;
-    const ff = if (bundle.get("blocks.0.mlp.fc.weight")) |fc| (if (fc.shape.len == 2) fc.shape[0] else 0) else 0;
+    const ff = if (bundle.get("blocks.0.mlp.fc.weight")) |fc|
+        (if (fc.shape.len == 2) fc.shape[0] else 0)
+    else if (bundle.get("blocks.0.mlp.gate.weight")) |gate|
+        (if (gate.shape.len == 2) gate.shape[0] else 0)
+    else
+        0;
+    const rope_theta: f32 = if (bundle.meta.get("rope_theta")) |value| @floatCast(value) else 10000.0;
     return .{
         .n_layer = n_layer,
         .n_head = heads,
@@ -63,6 +70,7 @@ pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
         .n_ctx = ctx,
         .vocab = vocab,
         .n_ff = ff,
+        .rope_theta = rope_theta,
     };
 }
 
@@ -89,6 +97,40 @@ fn erf(x_in: f32) f32 {
     const t = 1.0 / (1.0 + 0.3275911 * ax);
     const y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * @exp(-ax * ax);
     return @floatCast(sign * y);
+}
+
+fn rmsNorm(values: []f32, weight: []const f32, out: []f32) void {
+    const eps: f32 = 1e-6;
+    var sum_sq: f32 = 0;
+    for (values) |v| sum_sq += v * v;
+    const inv = 1.0 / @sqrt(sum_sq / @as(f32, @floatFromInt(values.len)) + eps);
+    for (values, 0..) |v, i| out[i] = v * inv * weight[i];
+}
+
+fn norm(values: []f32, weight: []const f32, bias: ?[]const f32, out: []f32) void {
+    if (bias) |b| layerNorm(values, weight, b, out) else rmsNorm(values, weight, out);
+}
+
+fn silu(x: f32) f32 {
+    return x / (1.0 + @exp(-x));
+}
+
+fn applyRope(vector: []f32, position: usize, head_dim: usize, n_heads: usize, theta: f32) void {
+    const half = head_dim / 2;
+    for (0..n_heads) |h| {
+        const base = h * head_dim;
+        for (0..half) |i| {
+            const exponent: f64 = @as(f64, @floatFromInt(2 * i)) / @as(f64, @floatFromInt(head_dim));
+            const freq = 1.0 / std.math.pow(f64, @as(f64, theta), exponent);
+            const angle = @as(f64, @floatFromInt(position)) * freq;
+            const cos: f32 = @floatCast(@cos(angle));
+            const sin: f32 = @floatCast(@sin(angle));
+            const x0 = vector[base + i];
+            const x1 = vector[base + i + half];
+            vector[base + i] = x0 * cos - x1 * sin;
+            vector[base + i + half] = x0 * sin + x1 * cos;
+        }
+    }
 }
 
 fn gelu(x: f32) f32 {
@@ -144,6 +186,7 @@ pub fn forwardLogits(
         if (token >= config.vocab) return error.TokenOutOfRange;
         for (0..d) |i| hidden[pos * d + i] = tok_emb.values[token * d + i];
     }
+    const has_pos = bundle.get("pos_emb.weight") != null;
     if (bundle.get("pos_emb.weight")) |pos_emb| {
         if (pos_emb.shape.len != 2 or pos_emb.shape[1] != d or pos_emb.shape[0] < seq) return error.InvalidTensorShape;
         for (0..seq) |pos| {
@@ -186,6 +229,9 @@ pub fn forwardLogits(
         const ln1_w = bundle.get(ln1_w_name) orelse return error.MissingTensor;
         const ln2_w = bundle.get(ln2_w_name) orelse return error.MissingTensor;
         const fc_w = try require2D(bundle, fc_name);
+        const gate_name = try std.fmt.allocPrint(a, "blocks.{d}.mlp.gate.weight", .{layer});
+        const gate_b_name = try std.fmt.allocPrint(a, "blocks.{d}.mlp.gate.bias", .{layer});
+        const gate_w: ?*wsp.Tensor = bundle.get(gate_name);
         const proj_w = try require2D(bundle, proj_name);
         if (qkv_w.shape[1] != d or out_w.shape[1] != q_dim or fc_w.shape[1] != d or proj_w.shape[0] != d) return error.InvalidTensorShape;
         if (qkv_w.shape[0] < q_dim + 2 * kv_dim) return error.InvalidTensorShape;
@@ -193,18 +239,23 @@ pub fn forwardLogits(
         @memset(attn_map, 0);
         for (0..seq) |pos| {
             const x = hidden[pos * d ..][0..d];
-            layerNorm(x, ln1_w.values, if (bundle.get(ln1_b_name)) |b| b.values else null, normed);
+            norm(x, ln1_w.values, if (bundle.get(ln1_b_name)) |b| b.values else null, normed);
             linear(normed, qkv_w, if (bundle.get(qkv_b_name)) |b| b else null, qkv);
             const q = qkv[0..q_dim];
             const k = qkv[q_dim .. q_dim + kv_dim];
             const v = qkv[q_dim + kv_dim .. q_dim + 2 * kv_dim];
+            if (!has_pos) {
+                applyRope(q, pos, hd, config.n_head, config.rope_theta);
+                applyRope(k, pos, hd, config.n_head_kv, config.rope_theta);
+            }
             @memcpy(keys[pos * kv_dim ..][0..kv_dim], k);
             @memcpy(values[pos * kv_dim ..][0..kv_dim], v);
 
             for (0..config.n_head) |h| {
                 const qh = q[h * hd ..][0..hd];
+                const head_kv = if (config.n_head_kv == config.n_head) h else h / (config.n_head / config.n_head_kv);
                 for (0..pos + 1) |key_pos| {
-                    const kh = keys[key_pos * kv_dim ..][0..hd];
+                    const kh = keys[key_pos * kv_dim + head_kv * hd ..][0..hd];
                     var dot: f32 = 0;
                     for (0..hd) |i| dot += qh[i] * kh[i];
                     scores[key_pos] = dot * scale;
@@ -218,7 +269,6 @@ pub fn forwardLogits(
                     sum += s.*;
                 }
                 for (scores[0 .. pos + 1]) |*s| s.* /= sum;
-                const head_kv = if (config.n_head_kv == config.n_head) h else h / (config.n_head / config.n_head_kv);
                 for (0..hd) |i| {
                     var acc: f32 = 0;
                     for (0..pos + 1) |key_pos| acc += scores[key_pos] * values[key_pos * kv_dim + head_kv * hd + i];
@@ -241,9 +291,17 @@ pub fn forwardLogits(
 
         for (0..seq) |pos| {
             const x = hidden[pos * d ..][0..d];
-            layerNorm(x, ln2_w.values, if (bundle.get(ln2_b_name)) |b| b.values else null, normed);
-            linear(normed, fc_w, if (bundle.get(fc_b_name)) |b| b else null, mlp_hidden);
-            for (mlp_hidden) |*value| value.* = gelu(value.*);
+            norm(x, ln2_w.values, if (bundle.get(ln2_b_name)) |b| b.values else null, normed);
+            if (gate_w) |gate| {
+                // SwiGLU: down(silu(gate(x)) * up(x)).
+                const gate_buf = try a.alloc(f32, config.n_ff);
+                linear(normed, gate, if (bundle.get(gate_b_name)) |b| b else null, gate_buf);
+                linear(normed, fc_w, if (bundle.get(fc_b_name)) |b| b else null, mlp_hidden);
+                for (mlp_hidden, gate_buf) |*up, g| up.* = silu(g) * up.*;
+            } else {
+                linear(normed, fc_w, if (bundle.get(fc_b_name)) |b| b else null, mlp_hidden);
+                for (mlp_hidden) |*value| value.* = gelu(value.*);
+            }
             linear(mlp_hidden, proj_w, if (bundle.get(proj_b_name)) |b| b else null, residual);
             for (0..d) |i| hidden[pos * d + i] = x[i] + residual[i];
         }
@@ -253,7 +311,7 @@ pub fn forwardLogits(
 
     const ln_f_w = bundle.get("ln_f.weight") orelse return error.MissingTensor;
     const last = hidden[(seq - 1) * d ..][0..d];
-    layerNorm(last, ln_f_w.values, if (bundle.get("ln_f.bias")) |b| b.values else null, normed);
+    norm(last, ln_f_w.values, if (bundle.get("ln_f.bias")) |b| b.values else null, normed);
 
     const vocab_out = head.shape[0];
     const logits = try allocator.alloc(f32, vocab_out);
