@@ -6,6 +6,11 @@ const std = @import("std");
 const gguf = @import("gguf.zig");
 const Sha256 = std.crypto.hash.sha2.Sha256;
 
+/// Metadata keys kept in memory (static strings so the map never owns keys).
+pub const META_KEYS = [_][]const u8{
+    "n_head", "n_head_kv", "n_ctx", "n_layer", "n_embd", "n_ff", "vocab_size", "rope_theta",
+};
+
 pub const Tensor = struct {
     name: []const u8,
     shape: []usize,
@@ -102,12 +107,15 @@ pub const Bundle = struct {
     allocator: std.mem.Allocator,
     tensors: std.ArrayList(Tensor),
     source: []const u8,
+    /// Numeric model metadata (n_head, n_ctx, ...), keyed by name.
+    meta: std.StringHashMap(f64),
 
     pub fn init(allocator: std.mem.Allocator, source: []const u8) Bundle {
         return .{
             .allocator = allocator,
             .tensors = .empty,
             .source = allocator.dupe(u8, source) catch "",
+            .meta = std.StringHashMap(f64).init(allocator),
         };
     }
 
@@ -115,6 +123,13 @@ pub const Bundle = struct {
         for (self.tensors.items) |*t| t.deinit(self.allocator);
         self.tensors.deinit(self.allocator);
         self.allocator.free(self.source);
+        self.meta.deinit();
+    }
+
+    pub fn metaInt(self: Bundle, key: []const u8) ?usize {
+        const value = self.meta.get(key) orelse return null;
+        if (value < 0) return null;
+        return @intFromFloat(value);
     }
 
     pub fn get(self: *Bundle, name: []const u8) ?*Tensor {
@@ -167,6 +182,24 @@ fn flattenNumbers(allocator: std.mem.Allocator, value: std.json.Value, out: *std
     }
 }
 
+fn info_metadata_number(info: gguf.Info, key: []const u8) ?f64 {
+    const value = info.metadata.get(key) orelse return null;
+    return switch (value) {
+        .uint => |i| @floatFromInt(i),
+        .int => |i| @floatFromInt(i),
+        .float => |f| f,
+        else => null,
+    };
+}
+
+fn info_metadata_string(info: gguf.Info, key: []const u8) ?[]const u8 {
+    const value = info.metadata.get(key) orelse return null;
+    return switch (value) {
+        .string => |text| text,
+        else => null,
+    };
+}
+
 /// Load tensor data from a GGUF file into the common Bundle model.
 pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bundle {
     const data = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(2 * 1024 * 1024 * 1024));
@@ -174,6 +207,24 @@ pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bun
     defer gguf.freeInfo(allocator, &info);
     var bundle = Bundle.init(allocator, path);
     errdefer bundle.deinit();
+
+    // Map architecture metadata onto the WSP names used by the transformer.
+    const arch: []const u8 = if (info_metadata_string(info, "general.architecture")) |name| name else "";
+    const mapping = [_]struct { gguf: []const u8, wsp: []const u8 }{
+        .{ .gguf = "attention.head_count", .wsp = "n_head" },
+        .{ .gguf = "attention.head_count_kv", .wsp = "n_head_kv" },
+        .{ .gguf = "context_length", .wsp = "n_ctx" },
+        .{ .gguf = "block_count", .wsp = "n_layer" },
+        .{ .gguf = "embedding_length", .wsp = "n_embd" },
+        .{ .gguf = "feed_forward_length", .wsp = "n_ff" },
+    };
+    for (mapping) |item| {
+        const key = try std.fmt.allocPrint(allocator, "{s}.{s}", .{ arch, item.gguf });
+        defer allocator.free(key);
+        if (info_metadata_number(info, key)) |number| try bundle.meta.put(item.wsp, number);
+    }
+    if (info_metadata_number(info, "general.alignment")) |number| try bundle.meta.put("alignment", number);
+
     for (info.tensors.items) |t| {
         const values = try gguf.tensorValues(allocator, data, info, t);
         const shape = try allocator.alloc(usize, t.dims.len);
@@ -202,6 +253,21 @@ pub fn loadBundle(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !B
         .object => |o| o,
         else => return error.InvalidBundle,
     };
+    if (obj.get("metadata")) |metadata_value| {
+        if (metadata_value == .object) {
+            for (META_KEYS) |key| {
+                if (metadata_value.object.get(key)) |val| {
+                    const number: f64 = switch (val) {
+                        .integer => |i| @floatFromInt(i),
+                        .float => |f| f,
+                        .number_string => |text| std.fmt.parseFloat(f64, text) catch continue,
+                        else => continue,
+                    };
+                    try bundle.meta.put(key, number);
+                }
+            }
+        }
+    }
     const tensors_value = obj.get("tensors") orelse return error.InvalidBundle;
     const tensors_obj = switch (tensors_value) {
         .object => |o| o,

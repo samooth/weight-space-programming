@@ -160,6 +160,13 @@ El tutorial incluye `labs/tiny_mlp_zig_microscope.html` y un enlace en el hub.
 `WspHooks` expone `on_layer` y `on_logits` con contexto opaco, siguiendo el
 patrón de `zig-ai/src/engine_api/contract.zig`.
 
+Forward transformer implementado en `transformer.zig`: embeddings (token y
+posición), LayerNorm, atención causal multi-cabeza con GQA, MLP GELU (erf),
+norma final y cabeza de salida. Paridad verificada contra un GPT-2 diminuto de
+`transformers` (diferencia máxima de logits 6,4e-6) con el fixture
+`tools/examples/tiny_transformer.json`. `wspz microscope --capture ...attention`
+emite los mapas de atención por capa/cabeza a través de `WspHooks.on_attention`.
+
 Limitaciones restantes: el writer GGUF emite F32 (carga F32/F16/BF16/F64);
-el forward sigue siendo MLP, no transformer; no hay `serve`/MCP/bench en Zig;
-`on_attention` está disponible pero aún no lo emite el forward MLP.
+no hay RoPE (posiciones aprendidas) ni tokenizer en Zig; `jspace` solo acepta
+entradas densas (MLP); no hay `serve`/MCP/bench en Zig.

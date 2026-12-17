@@ -111,6 +111,24 @@ audit_line=$(cd "$ROOT" && "$WSPZ" audit tools/examples/tiny_loop_mlp_edited.jso
 [ "$audit_line" = "status=pass modified=0" ] || { echo "MISMATCH audit: $audit_line" >&2; exit 1; }
 echo "audit OK"
 
+echo "== Z4: transformer forward parity (tiny GPT-2 from transformers) =="
+if [ -f "$ROOT/tools/examples/tiny_transformer.json" ] && [ -f "$ROOT/tools/artifacts/tiny_transformer_expected.json" ]; then
+  (cd "$ROOT" && "$WSPZ" probe tools/examples/tiny_transformer.json "1,2,3" --top-k 5 --json > /tmp/opencode/parity_tf.json)
+  "$PY" - <<'PY'
+import json
+got = json.load(open('/tmp/opencode/parity_tf.json'))
+exp = json.load(open('/ai/repos/2026/Weight-Space-Programming/tools/artifacts/tiny_transformer_expected.json'))
+assert got['predicted'] == exp['predicted'], (got['predicted'], exp['predicted'])
+worst = max(abs(a - b) for a, b in zip(got['logits'], exp['logits']))
+assert worst < 2e-5, worst
+assert abs(got['entropy'] - exp['entropy']) < 2e-5
+assert abs(got['margin'] - exp['margin']) < 2e-5
+print(f'transformer parity OK (max logit diff {worst:.2e})')
+PY
+else
+  echo "transformer fixture missing; run tools/cases/zig_tiny_transformer.py"
+fi
+
 echo "== Z5: jspace top-k =="
 cd "$ROOT" && "$WSPZ" jspace tools/examples/tiny_mlp.json "1,2,3" --suggest 2 > /tmp/opencode/parity_jspace.txt
 grep -q 'directions=2' /tmp/opencode/parity_jspace.txt

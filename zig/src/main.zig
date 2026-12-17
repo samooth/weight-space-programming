@@ -2,6 +2,8 @@ const std = @import("std");
 const wsp = @import("wsp.zig");
 const probe_mod = @import("probe.zig");
 const gguf = @import("gguf.zig");
+const hooks_mod = @import("hooks.zig");
+const transformer = @import("transformer.zig");
 
 fn writeOut(io: std.Io, text: []const u8) !void {
     try std.Io.File.stdout().writeStreamingAll(io, text);
@@ -47,6 +49,70 @@ fn appendFmt(allocator: std.mem.Allocator, list: *std.ArrayList(u8), comptime fm
     try list.appendSlice(allocator, part);
 }
 
+const AttentionMap = struct {
+    layer: usize,
+    head: usize,
+    rows: usize,
+    cols: usize,
+    values: []f32,
+};
+
+const AttentionCapture = struct {
+    allocator: std.mem.Allocator,
+    maps: std.ArrayList(AttentionMap) = .empty,
+    enabled: bool = false,
+
+    fn callback(ctx: *anyopaque, event: hooks_mod.AttentionEvent) void {
+        const self: *AttentionCapture = @ptrCast(@alignCast(ctx));
+        const values = self.allocator.dupe(f32, event.values) catch return;
+        self.maps.append(self.allocator, .{
+            .layer = event.layer_index,
+            .head = event.head,
+            .rows = event.rows,
+            .cols = event.cols,
+            .values = values,
+        }) catch {};
+    }
+
+    fn hooks(self: *AttentionCapture) hooks_mod.WspHooks {
+        return if (self.enabled)
+            .{ .ctx = self, .on_attention = callback }
+        else
+            .{};
+    }
+};
+
+fn attentionJson(allocator: std.mem.Allocator, maps: []const AttentionMap) ![]u8 {
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.append(allocator, '[');
+    for (maps, 0..) |map, m| {
+        if (m > 0) try out.append(allocator, ',');
+        try appendFmt(allocator, &out, "{{\"layer\":{d},\"head\":{d},\"shape\":[{d},{d}],\"downsampled\":false,\"values\":[", .{ map.layer, map.head, map.rows, map.cols });
+        for (map.values, 0..) |v, i| {
+            if (i > 0) try out.append(allocator, ',');
+            try appendFmt(allocator, &out, "{d}", .{v});
+        }
+        try out.appendSlice(allocator, "],\"row_sums\":[");
+        var entropy: f64 = 0;
+        for (0..map.rows) |r| {
+            var sum: f64 = 0;
+            var row_entropy: f64 = 0;
+            for (0..map.cols) |c| {
+                const p = map.values[r * map.cols + c];
+                sum += p;
+                if (p > 0) row_entropy -= @as(f64, p) * @log(@as(f64, p));
+            }
+            if (r > 0) try out.append(allocator, ',');
+            try appendFmt(allocator, &out, "{d}", .{sum});
+            entropy += row_entropy;
+        }
+        try appendFmt(allocator, &out, "],\"entropy\":{d}}}", .{entropy / @as(f64, @floatFromInt(@max(map.rows, 1)))});
+    }
+    try out.append(allocator, ']');
+    return out.toOwnedSlice(allocator);
+}
+
 fn appendMicroscopeView(
     allocator: std.mem.Allocator,
     list: *std.ArrayList(u8),
@@ -55,6 +121,7 @@ fn appendMicroscopeView(
     result: probe_mod.ProbeResult,
     side: []const u8,
     pair: usize,
+    attention_json: ?[]const u8,
 ) !void {
     try appendFmt(allocator, list, "{{\"id\":\"view-{d}\",\"label\":\"{s}\",\"pair\":{d},\"side\":\"{s}\",\"input\":{{\"kind\":\"vector\",\"values\":[", .{ pair, side, pair, side });
     for (input, 0..) |v, i| {
@@ -71,12 +138,42 @@ fn appendMicroscopeView(
         if (i > 0) try list.append(allocator, ',');
         try appendFmt(allocator, list, "{d}", .{v});
     }
-    try appendFmt(allocator, list, "],\"budget_used\":{{\"passes\":{d},\"tokens\":{d}}}}}}}", .{ result.passes, result.tokens });
+    try list.appendSlice(allocator, "],\"budget_used\":");
+    try appendFmt(allocator, list, "{{\"passes\":{d},\"tokens\":{d}}}", .{ result.passes, result.tokens });
+    if (attention_json) |att| {
+        try list.appendSlice(allocator, ",\"attention\":");
+        try list.appendSlice(allocator, att);
+    }
+    try list.appendSlice(allocator, "}}");
 }
 
 fn loadAny(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !wsp.Bundle {
     if (std.mem.endsWith(u8, path, ".gguf")) return wsp.loadGGUF(io, allocator, path);
     return wsp.loadBundle(io, allocator, path);
+}
+
+fn runProbeHooks(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    input: []const f32,
+    top_k: usize,
+    max_passes: ?usize,
+    hooks: hooks_mod.WspHooks,
+) !probe_mod.ProbeResult {
+    if (transformer.isTransformer(bundle)) {
+        return transformer.probeTransformer(allocator, bundle, input, top_k, max_passes, hooks);
+    }
+    return probe_mod.probeWithHooks(allocator, bundle, input, .relu, top_k, null, max_passes, hooks);
+}
+
+fn runProbe(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    input: []const f32,
+    top_k: usize,
+    max_passes: ?usize,
+) !probe_mod.ProbeResult {
+    return runProbeHooks(allocator, bundle, input, top_k, max_passes, .{});
 }
 
 fn require(args: []const []const u8, index: usize, io: std.Io, usage: []const u8) ![]const u8 {
@@ -259,17 +356,30 @@ pub fn main(init: std.process.Init) !void {
         const input = try parseVector(allocator, input_text);
         var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
-        const result = probe_mod.probe(allocator, &bundle, input, .relu, top_k, null, max_passes) catch |err| {
+        const result = runProbe(allocator, &bundle, input, top_k, max_passes) catch |err| {
             const msg = try std.fmt.allocPrint(allocator, "probe failed: {s}\n", .{@errorName(err)});
             try writeErr(io, msg);
             std.process.exit(2);
         };
-        const line = try std.fmt.allocPrint(
-            allocator,
-            "prediction={d} entropy={d:.6} margin={d:.6} passes={d} tokens={d} logits=[{d:.6},{d:.6}]\n",
-            .{ result.behavior.predicted, result.behavior.entropy, result.behavior.margin, result.passes, result.tokens, result.logits[0], result.logits[1] },
-        );
-        try writeOut(io, line);
+        if (hasFlag(args, "--json")) {
+            var payload = std.ArrayList(u8).empty;
+            defer payload.deinit(allocator);
+            try payload.appendSlice(allocator, "{\"logits\":[");
+            for (result.logits, 0..) |v, i| {
+                if (i > 0) try payload.append(allocator, ',');
+                try appendFmt(allocator, &payload, "{d}", .{v});
+            }
+            try appendFmt(allocator, &payload, "],\"predicted\":{d},\"entropy\":{d},\"margin\":{d},\"passes\":{d},\"tokens\":{d}}}", .{ result.behavior.predicted, result.behavior.entropy, result.behavior.margin, result.passes, result.tokens });
+            try writeOut(io, payload.items);
+            try writeOut(io, "\n");
+        } else {
+            const line = try std.fmt.allocPrint(
+                allocator,
+                "prediction={d} entropy={d:.6} margin={d:.6} passes={d} tokens={d} top=[{s} {d:.6}]\n",
+                .{ result.behavior.predicted, result.behavior.entropy, result.behavior.margin, result.passes, result.tokens, result.behavior.top_k[0].label, result.behavior.top_k[0].probability },
+            );
+            try writeOut(io, line);
+        }
         return;
     }
 
@@ -285,37 +395,50 @@ pub fn main(init: std.process.Init) !void {
         const top_k = if (flagValue(args, "--top-k")) |v| try std.fmt.parseInt(usize, v, 10) else 5;
         const max_passes = if (flagValue(args, "--max-passes")) |v| try std.fmt.parseInt(usize, v, 10) else null;
 
+        const capture = flagValue(args, "--capture") orelse "behavior,logits";
+        const want_attention = std.mem.indexOf(u8, capture, "attention") != null;
+
         const input = try parseVector(allocator, input_text);
         var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
         const fp = try bundle.fingerprintHex(allocator);
-        const result = try probe_mod.probe(allocator, &bundle, input, .relu, top_k, null, max_passes);
+        const is_tf = transformer.isTransformer(&bundle);
+        const arch_json = if (is_tf) blk: {
+            const cfg = try transformer.inferConfig(allocator, &bundle);
+            break :blk try std.fmt.allocPrint(allocator, "{{\"type\":\"transformer\",\"layer_count\":{d},\"hidden_dim\":{d},\"heads\":{d},\"vocab_size\":{d}}}", .{ cfg.n_layer, cfg.n_embd, cfg.n_head, cfg.vocab });
+        } else "{\"type\":\"mlp\",\"layer_count\":2}";
+        var capture_state = AttentionCapture{ .allocator = allocator, .enabled = want_attention };
+        const result = try runProbeHooks(allocator, &bundle, input, top_k, max_passes, capture_state.hooks());
+        const base_attention = if (want_attention) try attentionJson(allocator, capture_state.maps.items) else null;
 
         const compare_path = flagValue(args, "--compare");
         var edited_bundle: ?wsp.Bundle = null;
         var edited_result: ?probe_mod.ProbeResult = null;
         var edited_fp: []const u8 = "";
+        var edited_attention: ?[]const u8 = null;
         if (compare_path) |cp| {
             edited_bundle = try loadAny(io, allocator, cp);
             edited_fp = try edited_bundle.?.fingerprintHex(allocator);
-            edited_result = try probe_mod.probe(allocator, &edited_bundle.?, input, .relu, top_k, null, max_passes);
+            var edited_capture = AttentionCapture{ .allocator = allocator, .enabled = want_attention };
+            edited_result = try runProbeHooks(allocator, &edited_bundle.?, input, top_k, max_passes, edited_capture.hooks());
+            edited_attention = if (want_attention) try attentionJson(allocator, edited_capture.maps.items) else null;
         }
         defer if (edited_bundle) |*b| b.deinit();
 
         const view_count: usize = if (compare_path != null) 2 else 1;
         var payload = std.ArrayList(u8).empty;
         defer payload.deinit(allocator);
-        try appendFmt(allocator, &payload, "{{\"tool\":\"wsp-microscope\",\"version\":\"0.1.0\",\"meta\":{{\"title\":\"{s}\",\"view_count\":{d},\"captures\":[\"behavior\",\"logits\"]}},\"model\":{{\"adapter\":\"numpy-mlp\",\"fingerprint\":\"{s}\",\"source\":\"{s}\",\"architecture\":{{\"type\":\"mlp\",\"layer_count\":2}}}},\"budget\":{{\"top_k\":{d},\"views\":{d},\"captures\":[\"behavior\",\"logits\"]}},\"comparison\":", .{ title, view_count, fp, path, top_k, view_count });
+        try appendFmt(allocator, &payload, "{{\"tool\":\"wsp-microscope\",\"version\":\"0.1.0\",\"meta\":{{\"title\":\"{s}\",\"view_count\":{d},\"captures\":[\"behavior\",\"logits\"]}},\"model\":{{\"adapter\":\"zig\",\"fingerprint\":\"{s}\",\"source\":\"{s}\",\"architecture\":{s}}},\"budget\":{{\"top_k\":{d},\"views\":{d},\"captures\":[\"behavior\",\"logits\"]}},\"comparison\":", .{ title, view_count, fp, path, arch_json, top_k, view_count });
         if (compare_path) |cp| {
             try appendFmt(allocator, &payload, "{{\"enabled\":true,\"pairs\":[{{\"base\":\"view-0\",\"edited\":\"view-1\"}}],\"base_source\":\"{s}\",\"edited_source\":\"{s}\"}},", .{ path, cp });
         } else {
             try payload.appendSlice(allocator, "null,");
         }
         try payload.appendSlice(allocator, "\"views\":[");
-        try appendMicroscopeView(allocator, &payload, input, fp, result, if (compare_path != null) "base" else "input 1", 0);
+        try appendMicroscopeView(allocator, &payload, input, fp, result, if (compare_path != null) "base" else "input 1", 0, base_attention);
         if (edited_result) |er| {
             try payload.append(allocator, ',');
-            try appendMicroscopeView(allocator, &payload, input, edited_fp, er, "edited", 1);
+            try appendMicroscopeView(allocator, &payload, input, edited_fp, er, "edited", 1, edited_attention);
         }
         try payload.appendSlice(allocator, "],\"verification\":{\"status\":\"not_run\"}}");
 
@@ -357,6 +480,10 @@ pub fn main(init: std.process.Init) !void {
         const input = try parseVector(allocator, input_text);
         var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
+        if (transformer.isTransformer(&bundle)) {
+            try writeErr(io, "jspace needs a dense input; transformer bundles use token ids (use probe)\n");
+            std.process.exit(2);
+        }
         const j = try probe_mod.jacobian(allocator, &bundle, input, .relu, null);
         const suggest = if (flagValue(args, "--suggest")) |v| try std.fmt.parseInt(usize, v, 10) else 1;
         const directions = try probe_mod.topSensitivityDirections(allocator, j.matrix, j.rows, j.cols, suggest, 256);

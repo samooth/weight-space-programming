@@ -5,4 +5,5 @@ test {
     _ = @import("probe.zig");
     _ = @import("gguf.zig");
     _ = @import("hooks.zig");
+    _ = @import("transformer.zig");
 }

@@ -10,10 +10,21 @@ pub const TensorInfo = struct {
     offset: u64,
 };
 
+/// Scalar metadata values. Strings point into the GGUF file buffer.
+pub const MetaValue = union(enum) {
+    uint: u64,
+    int: i64,
+    float: f32,
+    boolean: bool,
+    string: []const u8,
+    array_len: u64,
+};
+
 pub const Info = struct {
     version: u32,
     metadata_count: u64,
     tensors: std.ArrayList(TensorInfo),
+    metadata: std.StringHashMap(MetaValue),
     alignment: u32 = 32,
     data_start: usize = 0,
 };
@@ -44,6 +55,57 @@ const Reader = struct {
         return self.bytes(@intCast(len));
     }
 
+    fn value(self: *Reader, value_type: u32) !MetaValue {
+        return switch (value_type) {
+            0 => .{ .uint = (try self.bytes(1))[0] },
+            1 => .{ .int = @as(i8, @bitCast((try self.bytes(1))[0])) },
+            2 => blk: {
+                const b = try self.bytes(2);
+                break :blk .{ .uint = std.mem.readInt(u16, @ptrCast(b.ptr), .little) };
+            },
+            3 => blk: {
+                const b = try self.bytes(2);
+                break :blk .{ .int = std.mem.readInt(i16, @ptrCast(b.ptr), .little) };
+            },
+            4 => blk: {
+                const b = try self.bytes(4);
+                break :blk .{ .uint = std.mem.readInt(u32, @ptrCast(b.ptr), .little) };
+            },
+            5 => blk: {
+                const b = try self.bytes(4);
+                break :blk .{ .int = std.mem.readInt(i32, @ptrCast(b.ptr), .little) };
+            },
+            6 => blk: {
+                const b = try self.bytes(4);
+                break :blk .{ .float = @bitCast(std.mem.readInt(u32, @ptrCast(b.ptr), .little)) };
+            },
+            7 => .{ .boolean = (try self.bytes(1))[0] != 0 },
+            8 => .{ .string = try self.string() },
+            10 => blk: {
+                const b = try self.bytes(8);
+                break :blk .{ .uint = std.mem.readInt(u64, @ptrCast(b.ptr), .little) };
+            },
+            11 => blk: {
+                const b = try self.bytes(8);
+                break :blk .{ .int = std.mem.readInt(i64, @ptrCast(b.ptr), .little) };
+            },
+            12 => blk: {
+                const b = try self.bytes(8);
+                const bits = std.mem.readInt(u64, @ptrCast(b.ptr), .little);
+                const wide: f64 = @bitCast(bits);
+                break :blk .{ .float = @floatCast(wide) };
+            },
+            9 => {
+                const element_type = try self.u32le();
+                const count = try self.u64le();
+                var i: u64 = 0;
+                while (i < count) : (i += 1) try self.skipValue(element_type);
+                return .{ .array_len = count };
+            },
+            else => error.UnknownGgufValueType,
+        };
+    }
+
     fn skipValue(self: *Reader, value_type: u32) !void {
         switch (value_type) {
             0, 1, 7 => _ = try self.bytes(1),
@@ -72,15 +134,17 @@ pub fn readInfo(allocator: std.mem.Allocator, data: []const u8) !Info {
     const metadata_count = try r.u64le();
 
     var alignment: u32 = 32;
+    var metadata = std.StringHashMap(MetaValue).init(allocator);
+    errdefer metadata.deinit();
     var i: u64 = 0;
     while (i < metadata_count) : (i += 1) {
         const key = try r.string();
         const value_type = try r.u32le();
-        if (std.mem.eql(u8, key, "general.alignment") and value_type == 4) {
-            alignment = try r.u32le();
-        } else {
-            try r.skipValue(value_type);
+        const parsed = try r.value(value_type);
+        if (std.mem.eql(u8, key, "general.alignment")) {
+            if (parsed == .uint) alignment = @intCast(parsed.uint);
         }
+        try metadata.put(key, parsed);
     }
 
     var tensors = std.ArrayList(TensorInfo).empty;
@@ -106,6 +170,7 @@ pub fn readInfo(allocator: std.mem.Allocator, data: []const u8) !Info {
         .version = version,
         .metadata_count = metadata_count,
         .tensors = tensors,
+        .metadata = metadata,
         .alignment = alignment,
         .data_start = data_start,
     };
@@ -228,6 +293,7 @@ pub fn writeBundle(
 }
 
 pub fn freeInfo(allocator: std.mem.Allocator, info: *Info) void {
+    info.metadata.deinit();
     for (info.tensors.items) |t| {
         allocator.free(t.name);
         allocator.free(t.dims);
