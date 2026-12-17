@@ -138,28 +138,30 @@ genera la vista A/B. `edit --out *.gguf` escribe el checkpoint y un `.manifest.j
 Comandos ya disponibles en `wspz`:
 
 ```
-info FILE.gguf            # cabecera GGUF: versión, metadata y tensores
-                          # fingerprint/probe/edit también aceptan .gguf
-fingerprint FILE          # SHA-256 idéntico al Python
-manifest FILE             # manifiesto mínimo
-inspect FILE              # norma, media, std, sparsity
-diff A B                  # changed_params y delta_norm por tensor
-audit FILE --against JSON # reconciliación por tensor
-probe FILE INPUT --max-passes N --top-k K
-edit FILE --op scale|prune|rank1|project_out|merge|graft ... --out OUT
-jspace FILE INPUT --suggest N | microscope FILE INPUT --compare OTHER --out page.html
-generate FILE (--ids IDS|--text TEXT) [-n N] [--max-passes N]
-jspace FILE INPUT         # dirección de máxima sensibilidad
-microscope FILE INPUT --out page.html
+info FILE.gguf             # cabecera GGUF: versión, metadata y tensores
+fingerprint FILE           # SHA-256 idéntico al Python
+manifest FILE              # manifiesto mínimo
+inspect FILE               # norma, media, std, sparsity
+diff A B                   # changed_params y delta_norm por tensor
+audit FILE --against JSON  # reconciliación por tensor
+probe FILE INPUT|--text TEXT [--max-passes N] [--top-k K] [--json]
+tokenize FILE --text TEXT | detokenize FILE --ids IDS
+generate FILE (--ids IDS|--text TEXT) [-n N] [--temperature T]
+         [--top-k-sample K] [--seed S] [--compare OTHER] [--out PAGE]
+edit FILE --op scale|prune|rank1|project_out|merge|graft --tensor NAME --out OUT
+jspace FILE INPUT --suggest N
+microscope FILE INPUT [--compare OTHER] --out page.html
 ```
+
+Cualquier comando que reciba un modelo acepta `.gguf` o el JSON del bundle WSP.
 
 `zig/tests/parity.sh` valida Z1–Z5 contra la implementación Python: puente
 GGUF→fingerprint, edit en GGUF + manifiesto, behavior, audit y una comparación
 de identidad HTML entre el microscopio generado por Zig y por Python.
 
 El tutorial incluye `labs/tiny_mlp_zig_microscope.html` y un enlace en el hub.
-`WspHooks` expone `on_layer` y `on_logits` con contexto opaco, siguiendo el
-patrón de `zig-ai/src/engine_api/contract.zig`.
+`WspHooks` expone `on_layer`, `on_hidden`, `on_attention` y `on_logits` con
+contexto opaco, siguiendo el patrón de `zig-ai/src/engine_api/contract.zig`.
 
 Forward transformer implementado en `transformer.zig`:
 
@@ -210,5 +212,4 @@ funcionando.
 
 Limitaciones restantes: el writer GGUF emite F32; no hay `serve`/MCP/bench en
 Zig; `jspace` solo acepta entradas densas (MLP); head_dim debe ser
-`hidden / n_head`; el muestreo (temperatura/top-k) no está implementado, solo
-greedy.
+`hidden / n_head`; los tipos IQ/TQ no están soportados.
