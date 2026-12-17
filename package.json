@@ -3,6 +3,6 @@
   "private": true,
   "description": "Research lab for Weight-Space Programming",
   "scripts": {
-    "deploy:tutorial": "rsync -avz --delete tutorial/ user@server.com:/ruta/"
+    "deploy:tutorial": "rsync -avz  tutorial/ bsv.direct:/home/t0m4s/nginx/webs/bsv.direct/ai/wsp/"
   }
 }
