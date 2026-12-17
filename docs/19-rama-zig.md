@@ -148,6 +148,7 @@ audit FILE --against JSON # reconciliación por tensor
 probe FILE INPUT --max-passes N --top-k K
 edit FILE --op scale|prune|rank1|project_out|merge|graft ... --out OUT
 jspace FILE INPUT --suggest N | microscope FILE INPUT --compare OTHER --out page.html
+generate FILE (--ids IDS|--text TEXT) [-n N] [--max-passes N]
 jspace FILE INPUT         # dirección de máxima sensibilidad
 microscope FILE INPUT --out page.html
 ```
@@ -192,6 +193,12 @@ tokenizer GPT-2 de Hugging Face en 10 textos (incluye código, acentos y emoji)
 más roundtrip de detokenización. `wspz probe --text`, `wspz tokenize` y
 `wspz detokenize` ya lo usan.
 
+Generación autoregresiva con KV cache propia (`KvCache` por capa/posición,
+GQA, reutilización del prompt): `wspz generate`. Greedy, con presupuesto de
+pasadas. Verificado contra la generación greedy de `transformers` (mismos
+tokens) y con la prueba de que el prompt no se recalcula (`cached_tokens`).
+
 Limitaciones restantes: el writer GGUF emite F32; no hay `serve`/MCP/bench en
 Zig; `jspace` solo acepta entradas densas (MLP); head_dim debe ser
-`hidden / n_head`.
+`hidden / n_head`; el muestreo (temperatura/top-k) no está implementado, solo
+greedy.

@@ -203,6 +203,7 @@ pub fn main(init: std.process.Init) !void {
                 "  diff A B | audit FILE --against MANIFEST\n" ++
                 "  probe FILE INPUT|--text TEXT [--top-k N] [--max-passes N]\n" ++
                 "  tokenize FILE --text TEXT | detokenize FILE --ids IDS\n" ++
+                "  generate FILE (--ids IDS|--text TEXT) [-n N] [--max-passes N]\n" ++
                 "  jspace FILE INPUT\n" ++
                 "  edit FILE --op scale|prune|rank1|project_out|merge|graft --tensor NAME --out OUT\n" ++
                 "           (merge/graft use --other FILE [--alpha F|--tensors NAMES])\n" ++
@@ -482,6 +483,52 @@ pub fn main(init: std.process.Init) !void {
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = page.items });
         const line = try std.fmt.allocPrint(allocator, "wrote {s}\n", .{out_path});
         try writeOut(io, line);
+        return;
+    }
+
+    if (std.mem.eql(u8, cmd, "generate")) {
+        const path = try require(args, 2, io, "usage: wspz generate FILE (--ids IDS|--text TEXT) [-n N]\n");
+        var bundle = try loadAny(io, allocator, path);
+        defer bundle.deinit();
+        var prompt = std.ArrayList(usize).empty;
+        defer prompt.deinit(allocator);
+        if (flagValue(args, "--text")) |text| {
+            const ids = try tokenizer_mod.encode(allocator, &bundle, text);
+            for (ids) |id| try prompt.append(allocator, id);
+        } else if (flagValue(args, "--ids")) |raw| {
+            var it = std.mem.splitScalar(u8, raw, ',');
+            while (it.next()) |part| {
+                const cleaned = std.mem.trim(u8, part, " \t");
+                if (cleaned.len == 0) continue;
+                try prompt.append(allocator, try std.fmt.parseInt(usize, cleaned, 10));
+            }
+        } else {
+            try writeErr(io, "--ids or --text required\n");
+            std.process.exit(2);
+        }
+        const n_new = if (flagValue(args, "-n")) |v| try std.fmt.parseInt(usize, v, 10) else if (flagValue(args, "--max-new-tokens")) |v| try std.fmt.parseInt(usize, v, 10) else 8;
+        const max_passes = if (flagValue(args, "--max-passes")) |v| try std.fmt.parseInt(usize, v, 10) else null;
+        const result = transformer.generate(allocator, &bundle, prompt.items, n_new, max_passes) catch |err| {
+            const msg = try std.fmt.allocPrint(allocator, "generate failed: {s}\n", .{@errorName(err)});
+            try writeErr(io, msg);
+            std.process.exit(2);
+        };
+        const text = tokenizer_mod.decode(allocator, &bundle, @ptrCast(result.tokens)) catch "";
+        if (hasFlag(args, "--json")) {
+            var payload = std.ArrayList(u8).empty;
+            defer payload.deinit(allocator);
+            try payload.appendSlice(allocator, "{\"tokens\":[");
+            for (result.tokens, 0..) |t, i| {
+                if (i > 0) try payload.append(allocator, ',');
+                try appendFmt(allocator, &payload, "{d}", .{t});
+            }
+            try appendFmt(allocator, &payload, "],\"text\":\"{s}\",\"passes\":{d},\"cached_tokens\":{d}}}", .{ text, result.passes, result.cached_tokens });
+            try writeOut(io, payload.items);
+            try writeOut(io, "\n");
+        } else {
+            const line = try std.fmt.allocPrint(allocator, "tokens={any} passes={d} cached_tokens={d} text={s}\n", .{ result.tokens, result.passes, result.cached_tokens, text });
+            try writeOut(io, line);
+        }
         return;
     }
 

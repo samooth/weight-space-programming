@@ -120,8 +120,16 @@ def main() -> int:
     order = np.argsort(logits)[::-1]
     entropy = float(-np.sum(probs * np.log(np.clip(probs, 1e-12, 1.0))))
     margin = float(logits[order[0]] - logits[order[1]])
+    with torch.no_grad():
+        greedy = model.generate(
+            torch.tensor([TOKENS]),
+            max_new_tokens=5,
+            do_sample=False,
+            pad_token_id=0,
+        )[0].tolist()
     expected = {
         "tokens": TOKENS,
+        "greedy_tokens": greedy[len(TOKENS):],
         "logits": [round(float(v), 6) for v in logits],
         "predicted": int(order[0]),
         "entropy": round(entropy, 6),

@@ -398,3 +398,251 @@ pub fn probeTransformer(
         .tokens = input.len,
     };
 }
+
+// ---------------------------------------------------------------------------
+// Incremental decoding: KV cache + greedy generation
+// ---------------------------------------------------------------------------
+
+/// Per-layer key/value cache for GQA, layout [layer][position][kv_dim].
+pub const KvCache = struct {
+    allocator: std.mem.Allocator,
+    n_layer: usize,
+    max_seq: usize,
+    kv_dim: usize,
+    k: []f32,
+    v: []f32,
+    len: usize = 0,
+
+    pub fn init(allocator: std.mem.Allocator, config: Config, max_seq: usize) !KvCache {
+        const kv_dim = config.n_head_kv * (config.n_embd / config.n_head);
+        const total = config.n_layer * max_seq * kv_dim;
+        const k = try allocator.alloc(f32, total);
+        errdefer allocator.free(k);
+        const v = try allocator.alloc(f32, total);
+        return .{
+            .allocator = allocator,
+            .n_layer = config.n_layer,
+            .max_seq = max_seq,
+            .kv_dim = kv_dim,
+            .k = k,
+            .v = v,
+        };
+    }
+
+    pub fn deinit(self: *KvCache) void {
+        self.allocator.free(self.k);
+        self.allocator.free(self.v);
+    }
+
+    fn kAt(self: *KvCache, layer: usize, pos: usize) []f32 {
+        const base = (layer * self.max_seq + pos) * self.kv_dim;
+        return self.k[base..][0..self.kv_dim];
+    }
+
+    fn vAt(self: *KvCache, layer: usize, pos: usize) []f32 {
+        const base = (layer * self.max_seq + pos) * self.kv_dim;
+        return self.v[base..][0..self.kv_dim];
+    }
+};
+
+fn lookup(bundle: *wsp.Bundle, comptime pattern: []const u8, args: anytype) ?*wsp.Tensor {
+    var buf: [96]u8 = undefined;
+    const name = std.fmt.bufPrint(&buf, pattern, args) catch return null;
+    return bundle.get(name);
+}
+
+fn lookup2(bundle: *wsp.Bundle, comptime first: []const u8, comptime second: []const u8, args: anytype) ?*wsp.Tensor {
+    return lookup(bundle, first, args) orelse lookup(bundle, second, args);
+}
+
+/// Process `tokens` starting at `cache.len`, appending K/V, and return the
+/// logits of the last processed token.
+pub fn forwardIncremental(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    config: Config,
+    cache: *KvCache,
+    tokens: []const usize,
+    hooks: hooks_mod.WspHooks,
+) ![]f32 {
+    if (tokens.len == 0) return error.EmptyInput;
+    if (cache.len + tokens.len > cache.max_seq) return error.ContextLengthExceeded;
+    const d = config.n_embd;
+    const hd = d / config.n_head;
+    const q_dim = config.n_head * hd;
+    const kv_dim = config.n_head_kv * hd;
+    const scale = 1.0 / @sqrt(@as(f32, @floatFromInt(hd)));
+
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const tok_emb = lookup2(bundle, "tok_emb.weight", "token_embd.weight", .{}) orelse return error.MissingTensor;
+    const pos_emb = lookup2(bundle, "pos_emb.weight", "position_embd.weight", .{});
+    const head = lookup2(bundle, "head.weight", "output.weight", .{}) orelse tok_emb;
+
+    const x = try a.alloc(f32, d);
+    const normed = try a.alloc(f32, d);
+    const qkv = try a.alloc(f32, q_dim + 2 * kv_dim);
+    const concat = try a.alloc(f32, q_dim);
+    const attn_out = try a.alloc(f32, q_dim);
+    const residual = try a.alloc(f32, d);
+    const mlp_hidden = try a.alloc(f32, config.n_ff);
+    const gate_buf = try a.alloc(f32, config.n_ff);
+    const scores = try a.alloc(f32, cache.max_seq);
+
+    var pos = cache.len;
+    while (pos < cache.len + tokens.len) : (pos += 1) {
+        const token = tokens[pos - cache.len];
+        if (token >= config.vocab) return error.TokenOutOfRange;
+        for (0..d) |i| x[i] = tok_emb.values[token * d + i];
+        if (pos_emb) |pe| {
+            if (pe.shape.len == 2 and pe.shape[0] > pos) {
+                for (0..d) |i| x[i] += pe.values[pos * d + i];
+            }
+        }
+
+        var layer: usize = 0;
+        while (layer < config.n_layer) : (layer += 1) {
+            const ln1_w = lookup2(bundle, "blocks.{d}.ln1.weight", "blk.{d}.attn_norm.weight", .{layer}) orelse return error.MissingTensor;
+            const ln1_b = lookup2(bundle, "blocks.{d}.ln1.bias", "blk.{d}.attn_norm.bias", .{layer});
+            const ln2_w = lookup2(bundle, "blocks.{d}.ln2.weight", "blk.{d}.ffn_norm.weight", .{layer}) orelse return error.MissingTensor;
+            const ln2_b = lookup2(bundle, "blocks.{d}.ln2.bias", "blk.{d}.ffn_norm.bias", .{layer});
+            const out_w = lookup2(bundle, "blocks.{d}.attn.out.weight", "blk.{d}.attn_output.weight", .{layer}) orelse return error.MissingTensor;
+
+            norm(x, ln1_w.values, if (ln1_b) |b| b.values else null, normed, config.rms_eps);
+
+            if (lookup2(bundle, "blocks.{d}.attn.qkv.weight", "blk.{d}.attn_qkv.weight", .{layer})) |qkv_w| {
+                const qkv_b = lookup2(bundle, "blocks.{d}.attn.qkv.bias", "blk.{d}.attn_qkv.bias", .{layer});
+                linear(normed, qkv_w, qkv_b, qkv);
+            } else {
+                const q_w = lookup(bundle, "blk.{d}.attn_q.weight", .{layer}) orelse return error.MissingTensor;
+                const k_w = lookup(bundle, "blk.{d}.attn_k.weight", .{layer}) orelse return error.MissingTensor;
+                const v_w = lookup(bundle, "blk.{d}.attn_v.weight", .{layer}) orelse return error.MissingTensor;
+                linear(normed, q_w, lookup(bundle, "blk.{d}.attn_q.bias", .{layer}), qkv[0..q_dim]);
+                linear(normed, k_w, lookup(bundle, "blk.{d}.attn_k.bias", .{layer}), qkv[q_dim .. q_dim + kv_dim]);
+                linear(normed, v_w, lookup(bundle, "blk.{d}.attn_v.bias", .{layer}), qkv[q_dim + kv_dim .. q_dim + 2 * kv_dim]);
+            }
+
+            const q = qkv[0..q_dim];
+            const k = qkv[q_dim .. q_dim + kv_dim];
+            const v = qkv[q_dim + kv_dim .. q_dim + 2 * kv_dim];
+            if (pos_emb == null) {
+                applyRope(q, pos, hd, config.n_head, config.rope_theta);
+                applyRope(k, pos, hd, config.n_head_kv, config.rope_theta);
+            }
+            @memcpy(cache.kAt(layer, pos), k);
+            @memcpy(cache.vAt(layer, pos), v);
+
+            for (0..config.n_head) |h| {
+                const qh = q[h * hd ..][0..hd];
+                const kv_head = if (config.n_head_kv == config.n_head) h else h / (config.n_head / config.n_head_kv);
+                for (0..pos + 1) |key_pos| {
+                    const kh = cache.kAt(layer, key_pos)[kv_head * hd ..][0..hd];
+                    var dot: f32 = 0;
+                    for (0..hd) |i| dot += qh[i] * kh[i];
+                    scores[key_pos] = dot * scale;
+                }
+                var max: f32 = -std.math.floatMax(f32);
+                for (scores[0 .. pos + 1]) |s| max = @max(max, s);
+                var sum: f32 = 0;
+                for (scores[0 .. pos + 1]) |*s| {
+                    s.* = @exp(s.* - max);
+                    sum += s.*;
+                }
+                for (scores[0 .. pos + 1]) |*s| s.* /= sum;
+                for (0..hd) |i| {
+                    var acc: f32 = 0;
+                    for (0..pos + 1) |key_pos| acc += scores[key_pos] * cache.vAt(layer, key_pos)[kv_head * hd + i];
+                    concat[h * hd + i] = acc;
+                }
+            }
+            linear(concat, out_w, lookup2(bundle, "blocks.{d}.attn.out.bias", "blk.{d}.attn_output.bias", .{layer}), attn_out[0..d]);
+            for (0..d) |i| x[i] += attn_out[i];
+
+            norm(x, ln2_w.values, if (ln2_b) |b| b.values else null, normed, config.rms_eps);
+            const fc_w = lookup2(bundle, "blocks.{d}.mlp.fc.weight", "blk.{d}.ffn_up.weight", .{layer}) orelse return error.MissingTensor;
+            const proj_w = lookup2(bundle, "blocks.{d}.mlp.proj.weight", "blk.{d}.ffn_down.weight", .{layer}) orelse return error.MissingTensor;
+            if (lookup2(bundle, "blocks.{d}.mlp.gate.weight", "blk.{d}.ffn_gate.weight", .{layer})) |gate_w| {
+                linear(normed, gate_w, lookup2(bundle, "blocks.{d}.mlp.gate.bias", "blk.{d}.ffn_gate.bias", .{layer}), gate_buf);
+                linear(normed, fc_w, lookup2(bundle, "blocks.{d}.mlp.fc.bias", "blk.{d}.ffn_up.bias", .{layer}), mlp_hidden);
+                for (mlp_hidden, gate_buf) |*up, g| up.* = silu(g) * up.*;
+            } else {
+                linear(normed, fc_w, lookup2(bundle, "blocks.{d}.mlp.fc.bias", "blk.{d}.ffn_up.bias", .{layer}), mlp_hidden);
+                for (mlp_hidden) |*value| value.* = gelu(value.*);
+            }
+            linear(mlp_hidden, proj_w, lookup2(bundle, "blocks.{d}.mlp.proj.bias", "blk.{d}.ffn_down.bias", .{layer}), residual);
+            for (0..d) |i| x[i] += residual[i];
+
+            hooks.hidden(.{ .layer_index = layer, .values = x });
+            hooks.layer(.{ .layer_index = layer, .input_dim = d, .output_dim = d }, x);
+        }
+    }
+    cache.len += tokens.len;
+
+    const ln_f = lookup2(bundle, "ln_f.weight", "output_norm.weight", .{}) orelse return error.MissingTensor;
+    const ln_f_bias = lookup2(bundle, "ln_f.bias", "output_norm.bias", .{});
+    norm(x, ln_f.values, if (ln_f_bias) |b| b.values else null, normed, config.rms_eps);
+    const vocab_out = head.shape[0];
+    const logits = try allocator.alloc(f32, vocab_out);
+    for (0..vocab_out) |o| {
+        var sum: f32 = 0;
+        for (0..d) |i| sum += head.values[o * d + i] * normed[i];
+        logits[o] = sum;
+    }
+    hooks.logits(logits);
+    return logits;
+}
+
+pub fn argmax(values: []const f32) usize {
+    var best: usize = 0;
+    for (values, 0..) |v, i| {
+        if (v > values[best]) best = i;
+    }
+    return best;
+}
+
+pub const GenerateResult = struct {
+    tokens: []usize,
+    passes: usize,
+    cached_tokens: usize,
+};
+
+/// Greedy generation with a KV cache: the prompt is prefilled once and each
+/// new token reuses all previous keys/values.
+pub fn generate(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    prompt: []const usize,
+    n_new: usize,
+    max_passes: ?usize,
+) !GenerateResult {
+    if (prompt.len == 0) return error.EmptyInput;
+    if (max_passes) |limit| {
+        if (1 + n_new > limit) return error.BudgetExceeded;
+    }
+    const config = try inferConfig(allocator, bundle);
+    var cache = try KvCache.init(allocator, config, prompt.len + n_new);
+    defer cache.deinit();
+
+    var generated = std.ArrayList(usize).empty;
+    errdefer generated.deinit(allocator);
+
+    var logits = try forwardIncremental(allocator, bundle, config, &cache, prompt, .{});
+    defer allocator.free(logits);
+    var step: usize = 0;
+    while (step < n_new) : (step += 1) {
+        const next = argmax(logits);
+        try generated.append(allocator, next);
+        if (step + 1 < n_new) {
+            allocator.free(logits);
+            const one = [_]usize{next};
+            logits = try forwardIncremental(allocator, bundle, config, &cache, &one, .{});
+        }
+    }
+    return .{
+        .tokens = try generated.toOwnedSlice(allocator),
+        .passes = 1 + n_new,
+        .cached_tokens = prompt.len,
+    };
+}

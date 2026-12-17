@@ -185,6 +185,18 @@ else
   echo "skip: $REAL_Q8 not found"
 fi
 
+echo "== Z4: greedy generation with KV cache =="
+(cd "$ROOT" && "$WSPZ" generate tools/examples/tiny_llama.json --ids 1,2,3 -n 5 --json > /tmp/opencode/parity_gen.json)
+"$PY" - <<'PY'
+import json
+got = json.load(open('/tmp/opencode/parity_gen.json'))
+exp = json.load(open('/ai/repos/2026/Weight-Space-Programming/tools/artifacts/tiny_llama_expected.json'))
+assert got['tokens'] == exp['greedy_tokens'], (got['tokens'], exp['greedy_tokens'])
+assert got['passes'] == 6, got['passes']          # 1 prefill + 5 decodes
+assert got['cached_tokens'] == 3, got['cached_tokens']  # prompt reused, not recomputed
+print(f"generation parity OK (tokens {got['tokens']}, passes {got['passes']}, cached {got['cached_tokens']})")
+PY
+
 echo "== Z4: GGUF tokenizer parity (HF GPT-2 BPE) =="
 REAL_TOK=/jardin/models/SmolLM2-135M-Instruct-F16.gguf
 if [ -f "$REAL_TOK" ]; then
