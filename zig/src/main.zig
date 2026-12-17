@@ -164,7 +164,7 @@ fn commandUsage(cmd: []const u8) ?[]const u8 {
         .{ "tokenize", "wspz tokenize FILE --text TEXT" },
         .{ "detokenize", "wspz detokenize FILE --ids IDS" },
         .{ "generate", "wspz generate FILE (--ids IDS|--text TEXT) [-n N] [--temperature T] [--top-k-sample K] [--seed S] [--compare OTHER] [--out PAGE]" },
-        .{ "edit", "wspz edit FILE --op OP --tensor NAME --out OUT [--other FILE] [--alpha F|--tensors NAMES] [--quant f32|q8_0]" },
+        .{ "edit", "wspz edit FILE --op OP --tensor NAME --out OUT [--other FILE] [--alpha F|--tensors NAMES] [--quant f32|q8_0|q4_k]" },
         .{ "jspace", "wspz jspace FILE INPUT [--suggest N]" },
         .{ "microscope", "wspz microscope FILE INPUT [--compare OTHER] --out PAGE [--template FILE]" },
     };
@@ -713,7 +713,12 @@ pub fn main(init: std.process.Init) !void {
             std.process.exit(2);
         };
         const quant: gguf.Quant = if (flagValue(args, "--quant")) |value|
-            (if (std.mem.eql(u8, value, "q8_0")) .q8_0 else .f32)
+            (if (std.mem.eql(u8, value, "q8_0"))
+                .q8_0
+            else if (std.mem.eql(u8, value, "q4_k"))
+                .q4_k
+            else
+                .f32)
         else
             .f32;
         var bundle = try loadAny(io, allocator, path);

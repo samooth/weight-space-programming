@@ -19,7 +19,7 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 ## P1 — rendimiento y capacidad
 
 - [x] Matmul vectorizado en Zig (`@Vector`, portable).
-- [x] Writer GGUF cuantizado Q8_0 (Q4_K pendiente).
+- [x] Writer GGUF cuantizado Q8_0 y Q4_K (`--quant`).
 - [ ] KV cache eficiente (bloques, K/V cuantizadas, liberación).
 - [ ] Muestreo completo (top-p, min-p, repetition penalty).
 - [ ] `head_dim` arbitrario (Gemma).

@@ -219,6 +219,13 @@ Writer GGUF con cuantización Q8_0 opcional (`edit --quant q8_0`): los tensores
 en F32, como hace llama.cpp. Medido en SmolLM2 editado: 137 MB frente a 514 MB,
 coseno de logits 0,99994, mismo top-5 y generación idéntica con la misma semilla.
 
-Limitaciones restantes: no hay cuantización Q4_K en el writer; no hay
+`edit --quant q4_k` escribe Q4_K para matrices 2-D (y Q8_0 para el embedding
+atado, que es el tensor más sensible). Verificado contra el lector Python
+independiente. Es más lossy que Q8_0: en SmolLM2 el coseno de logits baja a
+0,9956 y puede cambiar el argmax, así que se recomienda Q8_0 salvo que el
+tamaño sea crítico. El layout Q4_K está validado; la calidad no iguala al
+algoritmo optimizado de ggml.
+
+Limitaciones restantes: no hay
 `serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
 debe ser `hidden / n_head`; los tipos IQ/TQ no están soportados.

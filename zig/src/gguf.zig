@@ -221,7 +221,7 @@ pub fn tensorValues(
     return out;
 }
 
-pub const Quant = enum { f32, q8_0 };
+pub const Quant = enum { f32, q8_0, q4_k };
 
 pub const WriteTensor = struct {
     name: []const u8,
@@ -245,6 +245,19 @@ fn metadataKey(wsp_key: []const u8) ?[]const u8 {
         if (std.mem.eql(u8, wsp_key, pair[0])) return pair[1];
     }
     return null;
+}
+
+fn tensorKind(quant: Quant, t: WriteTensor, numel: usize) u32 {
+    if (t.shape.len != 2) return 0; // vectors (norms, biases) stay F32
+    if (quant == .q4_k) {
+        // Tied embedding/head is the most sensitive tensor: keep it at Q8_0.
+        if (std.mem.eql(u8, t.name, "token_embd.weight")) {
+            return if (numel % quantize.QK8_0 == 0) 8 else 0;
+        }
+        return if (numel % quantize.QK_K == 0) 12 else 0;
+    }
+    if (quant == .q8_0) return if (numel % quantize.QK8_0 == 0) 8 else 0;
+    return 0;
 }
 
 pub fn writeBundle(
@@ -322,17 +335,25 @@ pub fn writeBundle(
         for (0..t.shape.len) |i| try appendU64(allocator, &out, t.shape[t.shape.len - 1 - i]);
         var numel: usize = 1;
         for (t.shape) |d| numel *= d;
-        // Keep vectors (norms, biases) in F32, like llama.cpp does.
-        const use_q8 = quant == .q8_0 and t.shape.len == 2 and numel % quantize.QK8_0 == 0;
-        try appendU32(allocator, &out, if (use_q8) 8 else 0); // Q8_0 or F32
+        const kind = tensorKind(quant, t, numel);
+        try appendU32(allocator, &out, kind);
         try appendU64(allocator, &out, offset);
-        offset += @intCast(if (use_q8) quantize.q8_0ByteLen(numel) else numel * 4);
+        offset += @intCast(switch (kind) {
+            12 => quantize.q4_KByteLen(numel),
+            8 => quantize.q8_0ByteLen(numel),
+            else => numel * 4,
+        });
     }
     while (out.items.len % 32 != 0) try out.append(allocator, 0);
     for (tensors) |t| {
         var numel: usize = 1;
         for (t.shape) |d| numel *= d;
-        if (quant == .q8_0 and t.shape.len == 2 and numel % quantize.QK8_0 == 0) {
+        const kind = tensorKind(quant, t, numel);
+        if (kind == 12) {
+            const encoded = try quantize.quantizeQ4_K(allocator, t.values);
+            defer allocator.free(encoded);
+            try out.appendSlice(allocator, encoded);
+        } else if (kind == 8) {
             const encoded = try quantize.quantizeQ8_0(allocator, t.values);
             defer allocator.free(encoded);
             try out.appendSlice(allocator, encoded);
