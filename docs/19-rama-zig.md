@@ -7,7 +7,7 @@ comparaciones contra el oráculo Python pasan).
 ## 1. Objetivo
 
 Mantener el toolbench WSP actual (Python/NumPy) como **oráculo de referencia**,
-y construir en paralelo un motor en **Zig 0.16.0** que lea pesos y ejecute
+y construir en paralelo un motor en **Zig 0.16 y 0.17** que lea pesos y ejecute
 forwards sininstalar Python, torch, transformers ni safetensors en runtime.
 
 Resultado esperado: un binario `wspz` que produce **el mismo JSON** que las
