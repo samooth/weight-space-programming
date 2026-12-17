@@ -288,6 +288,29 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_gguf(args: argparse.Namespace) -> int:
+    from .gguf import open_gguf
+
+    index = open_gguf(Path(args.path).expanduser())
+    summary = index.summary()
+    if args.json:
+        _output(args, "", summary)
+    else:
+        lines = [
+            f"# gguf: {summary['source']}",
+            f"version={summary['gguf_version']} shards={summary['n_shards']} tensors={summary['n_tensors']}",
+            f"architecture={summary['architecture']} params={summary['total_params']:,} "
+            f"mib={summary['total_tensor_mib']} bpw={summary['effective_bpw']}",
+        ]
+        for quant, info in summary["quant_breakdown"].items():
+            lines.append(
+                f"  {quant}: tensors={info['tensors']} params={info['params']:,} "
+                f"mib={info['mib']} bpw={info['effective_bpw']}"
+            )
+        _output(args, "\n".join(lines), None)
+    return 0
+
+
 def cmd_fingerprint(args: argparse.Namespace) -> int:
     bundle = _load(args.path, args.unsafe_torch_load)
     print(bundle.fingerprint())
@@ -1126,6 +1149,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-request-size", type=int, default=1_000_000)
     p.add_argument("--csrf-token", help="override the generated CSRF token")
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("gguf", help="inspect a GGUF header without decoding tensors")
+    p.add_argument("path", help=".gguf file or directory of GGUF shards")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", help="write output to this path")
+    p.set_defaults(func=cmd_gguf)
 
     p = sub.add_parser("fingerprint", parents=[loader], help="print a deterministic weight hash")
     p.add_argument("path")

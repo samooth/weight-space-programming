@@ -10,8 +10,10 @@ Supported input formats
 ``.json``         nested lists or ``{"metadata": ..., "tensors": {...}}``
 ``.pt/.pth/.bin`` PyTorch checkpoint (optional dependency)
 ``.npy``          a single tensor
-directory         a tree of ``.npy`` files, named by relative path
-                  or a Hugging Face checkpoint (config.json + safetensors shards)
+``.gguf``         GGUF v2/v3 (optionally dequantized on load)
+directory         a tree of ``.npy`` files, named by relative path,
+                  a Hugging Face checkpoint (config.json + safetensors shards)
+                  or a directory of GGUF shards
 """
 
 from __future__ import annotations
@@ -124,8 +126,14 @@ def load_bundle(path: Path | str, unsafe_torch_load: bool = False) -> TensorBund
     if p.is_dir():
         if is_hf_checkpoint_dir(p):
             return _load_hf_checkpoint(p)
+        from .gguf import is_gguf_path
+
+        if is_gguf_path(p):
+            return _load_gguf(p)
         return _load_directory(p)
     suffix = p.suffix.lower()
+    if suffix == ".gguf":
+        return _load_gguf(p)
     if suffix == ".npz":
         return _load_npz(p)
     if suffix == ".safetensors":
@@ -186,6 +194,12 @@ def save_bundle(bundle: TensorBundle, path: Path | str, compress: bool = False) 
     )
 
 
+def _load_gguf(path: Path) -> TensorBundle:
+    from .gguf import load_gguf_bundle
+
+    return load_gguf_bundle(path)
+
+
 def _load_npz(path: Path) -> TensorBundle:
     try:
         data = np.load(path, allow_pickle=False)
@@ -209,10 +223,14 @@ def _load_safetensors(path: Path) -> TensorBundle:
     try:
         from safetensors import safe_open
     except ImportError as exc:
-        raise WspError(
-            "reading .safetensors requires the optional dependency; install with "
-            "`pip install -e '.[safetensors]'` from the tools directory"
-        ) from exc
+        # The raw NumPy reader covers the common dtypes (including BF16).
+        try:
+            return _load_safetensors_raw(path)
+        except (WspError, ValueError, KeyError, OSError):
+            raise WspError(
+                "reading .safetensors requires the optional dependency; install with "
+                "`pip install -e '.[safetensors]'` from the tools directory"
+            ) from exc
 
     metadata: Dict[str, Any] = {}
     tensors: "OrderedDict[str, np.ndarray]" = OrderedDict()
@@ -224,6 +242,11 @@ def _load_safetensors(path: Path) -> TensorBundle:
         return TensorBundle(tensors, metadata=metadata, source=str(path))
     except Exception as numpy_error:
         # Some dtypes (notably bfloat16) are not supported by the numpy backend.
+        # Decode them with pure NumPy before falling back to torch.
+        try:
+            return _load_safetensors_raw(path)
+        except (WspError, ValueError, KeyError, OSError):
+            pass
         try:
             from safetensors.torch import load_file
 
@@ -233,8 +256,72 @@ def _load_safetensors(path: Path) -> TensorBundle:
                 f"could not read {path} with the numpy backend ({numpy_error}); "
                 "install torch for bfloat16 support: `pip install -e '.[torch]'`"
             ) from exc
-        tensors = OrderedDict((name, _torch_to_numpy(tensor)) for name, tensor in raw.items())
+        try:
+            tensors = OrderedDict((name, _torch_to_numpy(tensor)) for name, tensor in raw.items())
+        except Exception as torch_error:
+            raise WspError(
+                f"could not read {path}: unsafe or unsupported dtype ({torch_error})"
+            ) from torch_error
         return TensorBundle(tensors, metadata=metadata, source=str(path))
+
+
+# Safetensors dtype codes decodable with NumPy alone.
+_SAFETENSORS_DTYPES = {
+    "F64": ("<f8", None),
+    "F32": ("<f4", None),
+    "F16": ("<f2", None),
+    "BF16": ("<u2", "bf16"),
+    "I64": ("<i8", None),
+    "I32": ("<i4", None),
+    "I16": ("<i2", None),
+    "I8": ("<i1", None),
+    "U8": ("<u1", None),
+    "BOOL": ("|b1", None),
+}
+
+
+def _load_safetensors_raw(path: Path) -> TensorBundle:
+    """Read safetensors directly (header + raw data), including BF16.
+
+    This avoids the torch dependency for bfloat16 checkpoints, which the
+    safetensors NumPy backend cannot decode.
+    """
+
+    blob = path.read_bytes()
+    if len(blob) < 8:
+        raise WspError(f"{path}: truncated safetensors header")
+    header_len = int.from_bytes(blob[:8], "little")
+    if header_len <= 0 or 8 + header_len > len(blob):
+        raise WspError(f"{path}: invalid safetensors header length {header_len}")
+    try:
+        header = json.loads(blob[8 : 8 + header_len].decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise WspError(f"{path}: invalid safetensors header: {exc}") from exc
+    if not isinstance(header, dict):
+        raise WspError(f"{path}: safetensors header must be an object")
+
+    metadata = header.pop("__metadata__", {}) or {}
+    data = memoryview(blob)[8 + header_len :]
+    tensors: "OrderedDict[str, np.ndarray]" = OrderedDict()
+    for name, spec in header.items():
+        if not isinstance(spec, dict):
+            raise WspError(f"{path}: invalid tensor entry {name!r}")
+        dtype = str(spec.get("dtype", ""))
+        if dtype not in _SAFETENSORS_DTYPES:
+            raise WspError(f"{path}: unsupported safetensors dtype {dtype!r} for {name!r}")
+        np_dtype, special = _SAFETENSORS_DTYPES[dtype]
+        shape = tuple(int(v) for v in spec.get("shape", []))
+        start, end = (int(v) for v in spec.get("data_offsets", (0, 0)))
+        if end < start or end > len(data):
+            raise WspError(f"{path}: invalid data offsets for {name!r}")
+        arr = np.frombuffer(data[start:end], dtype=np_dtype)
+        if special == "bf16":
+            arr = (arr.astype(np.uint32) << 16).view(np.float32)
+        tensors[name] = arr.reshape(shape).copy()
+
+    if not tensors:
+        raise WspError(f"{path}: safetensors file contains no tensors")
+    return TensorBundle(tensors, metadata=dict(metadata), source=str(path))
 
 
 # --- Hugging Face checkpoint resolution -------------------------------------

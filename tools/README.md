@@ -14,7 +14,7 @@ claiming that an edit works.
 
 ## Status
 
-- Version: `0.7.0`
+- Version: `0.8.0`
 - Python: `>=3.9`
 - Core dependency: `numpy`
 - Optional: `safetensors`, `torch`, `transformers` (`hf` extra)
@@ -133,7 +133,8 @@ Input formats are selected by suffix, or by directory contents:
 | --- | --- | --- | --- |
 | `.json` | yes | yes | Nested lists, or `{"metadata": ..., "tensors": {...}}` with optional `dtype`, `shape`, `data` per tensor. |
 | `.npz` | yes | yes | NumPy archive. Recommended for tiny models and tests. Metadata is stored under the reserved key `__wsp_metadata__`. |
-| `.safetensors` | optional | optional | Recommended for real checkpoints. Requires the `safetensors` extra. bfloat16 may require the `torch` extra. |
+| `.safetensors` | yes | optional | F32/F16/BF16/I/U/BOOL are read with NumPy alone (bfloat16 included). The `safetensors` extra adds the reference backend; `torch` adds exotic dtypes such as FP8. |
+| `.gguf` | yes | no | GGUF v2/v3 (llama.cpp ecosystem), single file or a directory of shards. Dequantizes F32/F16/BF16, Q4_0/1, Q5_0/1, Q8_0/1, Q2_K–Q6_K, IQ4_NL and MXFP4 with NumPy. |
 | `.pt`, `.pth`, `.bin` | optional | no | PyTorch checkpoint. Safe `weights_only=True` load by default. Requires `torch`. |
 | `.npy` | yes | yes | A single tensor named `tensor`. A multi-tensor bundle cannot be saved as one `.npy`. |
 | directory | yes | yes | Reads every `*.npy` recursively; tensor names are dotted relative paths. Writes flat sanitized filenames plus `tensor_index.json` to preserve names and order. |
@@ -167,6 +168,7 @@ with `weights_only=True`. Do not use it on untrusted files.
 | `microscope PATH` | Self-contained behavior snapshot or A/B comparison: input selector, top-k, entropy, margin, JSON export. | `--out`, `--input`, `--compare`, `--text`, `--input-ids`, `--capture`, `--top-k`, `--labels`, `--layers`, `--heads`, `--max-tokens`, `--max-passes`, `--device` |
 | `serve` | Localhost-only workbench server with lazy tensor slicing and edits. | `--allow-root`, `--host`, `--port`, `--output-root`, `--max-request-size` |
 | `audit PATH` | Verify a bundle against a manifest, budget limits or a published tensor-hash manifest. | `--manifest`, `--against`, `--max-parameters`, `--max-bytes`, `--json`, `--out` |
+| `gguf PATH` | Inspect a GGUF header, quantization profile and effective bits-per-weight without decoding tensors. | `--json`, `--out` |
 | `jspace PATH` | Local Jacobian analysis: sensitivity directions and J·δx. | `--input`, `--suggest`, `--delta`, `--max-passes`, `--json`, `--out` |
 | `bench` | Run the WSP-Bench scripted baseline suite. | `--tasks`, `--reveal-hidden`, `--json`, `--out` |
 | `mcp` | Run a stdio MCP server exposing the WSP tools. | `--allow-root`, `--read-only`, `--allow-any` |
