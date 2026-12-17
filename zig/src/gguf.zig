@@ -226,11 +226,30 @@ pub const WriteTensor = struct {
 };
 
 /// Write a minimal GGUF v3 file with f32 tensors and a manifest path hint.
+fn metadataKey(wsp_key: []const u8) ?[]const u8 {
+    const pairs = [_][2][]const u8{
+        .{ "n_head", "attention.head_count" },
+        .{ "n_head_kv", "attention.head_count_kv" },
+        .{ "n_ctx", "context_length" },
+        .{ "n_layer", "block_count" },
+        .{ "n_embd", "embedding_length" },
+        .{ "n_ff", "feed_forward_length" },
+        .{ "rope_theta", "rope.freq_base" },
+        .{ "rms_eps", "attention.layer_norm_rms_epsilon" },
+    };
+    for (pairs) |pair| {
+        if (std.mem.eql(u8, wsp_key, pair[0])) return pair[1];
+    }
+    return null;
+}
+
 pub fn writeBundle(
     allocator: std.mem.Allocator,
     tensors: []const WriteTensor,
     path: []const u8,
     io: std.Io,
+    arch: []const u8,
+    meta: ?*const std.StringHashMap(f64),
 ) !void {
     var out = std.ArrayList(u8).empty;
     defer out.deinit(allocator);
@@ -255,13 +274,41 @@ pub fn writeBundle(
         }
     }.go;
 
+    var entries: usize = 2; // general.architecture + general.alignment
+    if (meta) |m| entries += m.count();
+
     try out.appendSlice(allocator, "GGUF");
     try appendU32(allocator, &out, 3);
     try appendU64(allocator, &out, tensors.len);
-    try appendU64(allocator, &out, 1);
+    try appendU64(allocator, &out, entries);
+
+    try appendString(allocator, &out, "general.architecture");
+    try appendU32(allocator, &out, 8); // string
+    try appendString(allocator, &out, arch);
+
     try appendString(allocator, &out, "general.alignment");
     try appendU32(allocator, &out, 4); // uint32
     try appendU32(allocator, &out, 32);
+
+    if (meta) |m| {
+        var it = m.iterator();
+        while (it.next()) |entry| {
+            const suffix = metadataKey(entry.key_ptr.*) orelse continue;
+            const key = try std.fmt.allocPrint(allocator, "{s}.{s}", .{ arch, suffix });
+            defer allocator.free(key);
+            try appendString(allocator, &out, key);
+            const value = entry.value_ptr.*;
+            if (value == @floor(value) and value >= 0) {
+                try appendU32(allocator, &out, 4); // uint32
+                try appendU32(allocator, &out, @intFromFloat(value));
+            } else {
+                try appendU32(allocator, &out, 6); // float32
+                var buf: [4]u8 = undefined;
+                std.mem.writeInt(u32, &buf, @bitCast(@as(f32, @floatCast(value))), .little);
+                try out.appendSlice(allocator, &buf);
+            }
+        }
+    }
 
     var offset: u64 = 0;
     for (tensors) |t| {

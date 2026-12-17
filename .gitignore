@@ -14,3 +14,6 @@ htmlcov/
 *.manifest.json
 /tools/examples/*.npz
 /tools/examples/*.html
+
+# Model weights / generated checkpoints
+*.gguf

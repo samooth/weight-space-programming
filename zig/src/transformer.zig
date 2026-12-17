@@ -608,6 +608,56 @@ pub const GenerateResult = struct {
     cached_tokens: usize,
 };
 
+pub const Sampling = struct {
+    temperature: f32 = 0, // 0 = greedy
+    top_k: usize = 0, // 0 = all
+    seed: u64 = 0,
+
+    fn next(state: *u64) f32 {
+        state.* +%= 0x9E3779B97F4A7C15;
+        var z = state.*;
+        z = (z ^ (z >> 30)) *% 0xBF58476D1CE4E5B9;
+        z = (z ^ (z >> 27)) *% 0x94D049BB133111EB;
+        z ^= z >> 31;
+        return @as(f32, @floatFromInt(z >> 40)) / @as(f32, @floatFromInt(@as(u64, 1) << 24));
+    }
+};
+
+fn lessLogitIndex(ctx: []const f32, a: usize, b: usize) bool {
+    return ctx[a] > ctx[b];
+}
+
+fn sampleToken(
+    allocator: std.mem.Allocator,
+    logits: []const f32,
+    sampling: Sampling,
+    rng: *u64,
+) !usize {
+    if (sampling.temperature <= 0) return argmax(logits);
+    const order = try allocator.alloc(usize, logits.len);
+    defer allocator.free(order);
+    for (order, 0..) |*v, i| v.* = i;
+    std.mem.sort(usize, order, logits, lessLogitIndex);
+    const k = if (sampling.top_k == 0) logits.len else @min(sampling.top_k, logits.len);
+    const inv_t = 1.0 / sampling.temperature;
+    var max: f32 = -std.math.floatMax(f32);
+    for (order[0..k]) |i| max = @max(max, logits[i] * inv_t);
+    var sum: f32 = 0;
+    const weights = try allocator.alloc(f32, k);
+    defer allocator.free(weights);
+    for (order[0..k], 0..) |i, j| {
+        weights[j] = @exp(logits[i] * inv_t - max);
+        sum += weights[j];
+    }
+    const draw = Sampling.next(rng) * sum;
+    var acc: f32 = 0;
+    for (weights, 0..) |w, j| {
+        acc += w;
+        if (draw <= acc) return order[j];
+    }
+    return order[k - 1];
+}
+
 /// Greedy generation with a KV cache: the prompt is prefilled once and each
 /// new token reuses all previous keys/values.
 pub fn generate(
@@ -616,6 +666,7 @@ pub fn generate(
     prompt: []const usize,
     n_new: usize,
     max_passes: ?usize,
+    sampling: Sampling,
 ) !GenerateResult {
     if (prompt.len == 0) return error.EmptyInput;
     if (max_passes) |limit| {
@@ -630,9 +681,10 @@ pub fn generate(
 
     var logits = try forwardIncremental(allocator, bundle, config, &cache, prompt, .{});
     defer allocator.free(logits);
+    var rng: u64 = sampling.seed;
     var step: usize = 0;
     while (step < n_new) : (step += 1) {
-        const next = argmax(logits);
+        const next = try sampleToken(allocator, logits, sampling, &rng);
         try generated.append(allocator, next);
         if (step + 1 < n_new) {
             allocator.free(logits);

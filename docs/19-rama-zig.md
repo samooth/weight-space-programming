@@ -198,6 +198,16 @@ GQA, reutilización del prompt): `wspz generate`. Greedy, con presupuesto de
 pasadas. Verificado contra la generación greedy de `transformers` (mismos
 tokens) y con la prueba de que el prompt no se recalcula (`cached_tokens`).
 
+`wspz generate FILE --text ... --compare OTHER.gguf --out page.html` produce una
+página A/B autocontenida (CSP, sin red) con el mismo prompt en ambos modelos;
+ejemplo en `tools/artifacts/ab_generate.html`.
+
+Muestreo opcional con `--temperature`, `--top-k-sample` y `--seed` (PRNG
+SplitMix64 determinista); sin ellos el modo es greedy. `edit --out *.gguf`
+conserva la metadata de arquitectura (`n_head`, `n_head_kv`, `n_ctx`,
+`rope_theta`, `rms_eps`...), necesaria para que el modelo editado siga
+funcionando.
+
 Limitaciones restantes: el writer GGUF emite F32; no hay `serve`/MCP/bench en
 Zig; `jspace` solo acepta entradas densas (MLP); head_dim debe ser
 `hidden / n_head`; el muestreo (temperatura/top-k) no está implementado, solo

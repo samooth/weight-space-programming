@@ -5,6 +5,7 @@ const gguf = @import("gguf.zig");
 const hooks_mod = @import("hooks.zig");
 const transformer = @import("transformer.zig");
 const tokenizer_mod = @import("tokenizer.zig");
+const ab_page = @import("ab_page.zig");
 
 fn writeOut(io: std.Io, text: []const u8) !void {
     try std.Io.File.stdout().writeStreamingAll(io, text);
@@ -153,6 +154,13 @@ fn loadAny(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !wsp.Bund
     return wsp.loadBundle(io, allocator, path);
 }
 
+fn decodeTokens(allocator: std.mem.Allocator, bundle: *wsp.Bundle, tokens: []const usize) ![]u8 {
+    const ids = try allocator.alloc(u32, tokens.len);
+    defer allocator.free(ids);
+    for (tokens, 0..) |token, i| ids[i] = @intCast(token);
+    return tokenizer_mod.decode(allocator, bundle, ids);
+}
+
 fn runProbeHooks(
     allocator: std.mem.Allocator,
     bundle: *wsp.Bundle,
@@ -204,6 +212,7 @@ pub fn main(init: std.process.Init) !void {
                 "  probe FILE INPUT|--text TEXT [--top-k N] [--max-passes N]\n" ++
                 "  tokenize FILE --text TEXT | detokenize FILE --ids IDS\n" ++
                 "  generate FILE (--ids IDS|--text TEXT) [-n N] [--max-passes N]\n" ++
+                "           [--temperature T] [--top-k-sample K] [--seed S] [--compare OTHER] [--out PAGE]\n" ++
                 "  jspace FILE INPUT\n" ++
                 "  edit FILE --op scale|prune|rank1|project_out|merge|graft --tensor NAME --out OUT\n" ++
                 "           (merge/graft use --other FILE [--alpha F|--tensors NAMES])\n" ++
@@ -508,25 +517,81 @@ pub fn main(init: std.process.Init) !void {
         }
         const n_new = if (flagValue(args, "-n")) |v| try std.fmt.parseInt(usize, v, 10) else if (flagValue(args, "--max-new-tokens")) |v| try std.fmt.parseInt(usize, v, 10) else 8;
         const max_passes = if (flagValue(args, "--max-passes")) |v| try std.fmt.parseInt(usize, v, 10) else null;
-        const result = transformer.generate(allocator, &bundle, prompt.items, n_new, max_passes) catch |err| {
+        const sampling: transformer.Sampling = .{
+            .temperature = if (flagValue(args, "--temperature")) |v| try std.fmt.parseFloat(f32, v) else 0,
+            .top_k = if (flagValue(args, "--top-k-sample")) |v| try std.fmt.parseInt(usize, v, 10) else 0,
+            .seed = if (flagValue(args, "--seed")) |v| try std.fmt.parseInt(u64, v, 10) else 0,
+        };
+        const base = transformer.generate(allocator, &bundle, prompt.items, n_new, max_passes, sampling) catch |err| {
             const msg = try std.fmt.allocPrint(allocator, "generate failed: {s}\n", .{@errorName(err)});
             try writeErr(io, msg);
             std.process.exit(2);
         };
-        const text = tokenizer_mod.decode(allocator, &bundle, @ptrCast(result.tokens)) catch "";
+        const base_text = decodeTokens(allocator, &bundle, base.tokens) catch "";
+
+        const compare_path = flagValue(args, "--compare");
+        var edited_bundle: ?wsp.Bundle = null;
+        defer if (edited_bundle) |*b| b.deinit();
+        var edited: ?transformer.GenerateResult = null;
+        var edited_text: []const u8 = "";
+        if (compare_path) |cp| {
+            edited_bundle = try loadAny(io, allocator, cp);
+            edited = transformer.generate(allocator, &edited_bundle.?, prompt.items, n_new, max_passes, sampling) catch |err| {
+                const msg = try std.fmt.allocPrint(allocator, "generate (compare) failed: {s}\n", .{@errorName(err)});
+                try writeErr(io, msg);
+                std.process.exit(2);
+            };
+            // The edited GGUF may not carry tokenizer metadata; decode with base's.
+            edited_text = decodeTokens(allocator, &bundle, edited.?.tokens) catch "";
+        }
+
+        if (flagValue(args, "--out")) |out_path| {
+            var prompt_display = std.ArrayList(u8).empty;
+            defer prompt_display.deinit(allocator);
+            if (flagValue(args, "--text")) |text| {
+                try prompt_display.appendSlice(allocator, text);
+            } else {
+                for (prompt.items, 0..) |id, i| {
+                    if (i > 0) try prompt_display.append(allocator, ',');
+                    try appendFmt(allocator, &prompt_display, "{d}", .{id});
+                }
+            }
+            const other = edited orelse base;
+            const page = try ab_page.render(
+                allocator,
+                prompt_display.items,
+                .{ .label = "Base", .text = base_text, .tokens = base.tokens, .passes = base.passes, .cached_tokens = base.cached_tokens },
+                .{ .label = "Editado", .text = edited_text, .tokens = other.tokens, .passes = other.passes, .cached_tokens = other.cached_tokens },
+            );
+            try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = page });
+            const line = try std.fmt.allocPrint(allocator, "wrote {s}\n", .{out_path});
+            try writeOut(io, line);
+            return;
+        }
+
+        if (compare_path != null) {
+            const line = try std.fmt.allocPrint(
+                allocator,
+                "base:    {s}\nedited:  {s}\n",
+                .{ base_text, edited_text },
+            );
+            try writeOut(io, line);
+            return;
+        }
+
         if (hasFlag(args, "--json")) {
             var payload = std.ArrayList(u8).empty;
             defer payload.deinit(allocator);
             try payload.appendSlice(allocator, "{\"tokens\":[");
-            for (result.tokens, 0..) |t, i| {
+            for (base.tokens, 0..) |t, i| {
                 if (i > 0) try payload.append(allocator, ',');
                 try appendFmt(allocator, &payload, "{d}", .{t});
             }
-            try appendFmt(allocator, &payload, "],\"text\":\"{s}\",\"passes\":{d},\"cached_tokens\":{d}}}", .{ text, result.passes, result.cached_tokens });
+            try appendFmt(allocator, &payload, "],\"text\":\"{s}\",\"passes\":{d},\"cached_tokens\":{d}}}", .{ base_text, base.passes, base.cached_tokens });
             try writeOut(io, payload.items);
             try writeOut(io, "\n");
         } else {
-            const line = try std.fmt.allocPrint(allocator, "tokens={any} passes={d} cached_tokens={d} text={s}\n", .{ result.tokens, result.passes, result.cached_tokens, text });
+            const line = try std.fmt.allocPrint(allocator, "tokens={any} passes={d} cached_tokens={d} text={s}\n", .{ base.tokens, base.passes, base.cached_tokens, base_text });
             try writeOut(io, line);
         }
         return;
@@ -664,7 +729,7 @@ pub fn main(init: std.process.Init) !void {
             if (std.mem.endsWith(u8, write_path, ".gguf")) {
                 var tensors = try allocator.alloc(gguf.WriteTensor, bundle.tensors.items.len);
                 for (bundle.tensors.items, 0..) |t, i| tensors[i] = .{ .name = t.name, .shape = t.shape, .values = t.values };
-                try gguf.writeBundle(allocator, tensors, write_path, io);
+                try gguf.writeBundle(allocator, tensors, write_path, io, bundle.architecture orelse "llama", &bundle.meta);
                 const manifest_path = try std.fmt.allocPrint(allocator, "{s}.manifest.json", .{write_path});
                 const manifest = try std.fmt.allocPrint(allocator, "{{\"tool\":\"wspz\",\"operator\":\"{s}\",\"result\":{{\"fingerprint\":\"{s}\"}},\"verification\":{{\"status\":\"not_run\"}}}}\n", .{ op, fp_merged });
                 try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = manifest_path, .data = manifest });
@@ -756,7 +821,7 @@ pub fn main(init: std.process.Init) !void {
             for (bundle.tensors.items, 0..) |t, i| {
                 tensors[i] = .{ .name = t.name, .shape = t.shape, .values = t.values };
             }
-            try gguf.writeBundle(allocator, tensors, out_path, io);
+            try gguf.writeBundle(allocator, tensors, out_path, io, bundle.architecture orelse "llama", &bundle.meta);
             const manifest_path = try std.fmt.allocPrint(allocator, "{s}.manifest.json", .{out_path});
             const manifest = try std.fmt.allocPrint(
                 allocator,

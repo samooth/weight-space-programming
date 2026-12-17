@@ -112,6 +112,8 @@ pub const Bundle = struct {
     /// GGUF tokenizer vocabulary and merges (owned copies, null if absent).
     tokenizer_tokens: ?[][]const u8 = null,
     tokenizer_merges: ?[][]const u8 = null,
+    /// Model family read from GGUF metadata (e.g. "llama"), owned copy.
+    architecture: ?[]const u8 = null,
 
     pub fn init(allocator: std.mem.Allocator, source: []const u8) Bundle {
         return .{
@@ -129,6 +131,7 @@ pub const Bundle = struct {
         self.meta.deinit();
         if (self.tokenizer_tokens) |items| freeStringArray(self.allocator, items);
         if (self.tokenizer_merges) |items| freeStringArray(self.allocator, items);
+        if (self.architecture) |arch| self.allocator.free(arch);
     }
 
     pub fn metaInt(self: Bundle, key: []const u8) ?usize {
@@ -234,6 +237,7 @@ pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bun
 
     // Map architecture metadata onto the WSP names used by the transformer.
     const arch: []const u8 = if (info_metadata_string(info, "general.architecture")) |name| name else "";
+    if (arch.len > 0) bundle.architecture = try allocator.dupe(u8, arch);
     const mapping = [_]struct { gguf: []const u8, wsp: []const u8 }{
         .{ .gguf = "attention.head_count", .wsp = "n_head" },
         .{ .gguf = "attention.head_count_kv", .wsp = "n_head_kv" },
