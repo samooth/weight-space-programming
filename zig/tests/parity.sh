@@ -166,6 +166,25 @@ else
   echo "skip: $REAL_MODEL not found"
 fi
 
+echo "== Z4: real-model parity (SmolLM2-135M Q8_0 GGUF) =="
+REAL_Q8=/jardin/models/SmolLM2-135M-Instruct-Q8_0.gguf
+if [ -f "$REAL_Q8" ]; then
+  "$WSPZ" probe "$REAL_Q8" "1,2,3" --json > /tmp/opencode/parity_q8_zig.json
+  (cd "$ROOT" && "$PY" tools/cases/gguf_llama_reference.py "$REAL_Q8" 1,2,3 > /tmp/opencode/parity_q8_ref.json)
+  "$PY" - <<'PY'
+import json
+import numpy as np
+zig = np.array(json.load(open('/tmp/opencode/parity_q8_zig.json'))['logits'])
+ref = np.array(json.load(open('/tmp/opencode/parity_q8_ref.json'))['logits'])
+worst = float(np.max(np.abs(zig - ref)))
+assert zig.argmax() == ref.argmax(), (zig.argmax(), ref.argmax())
+assert worst < 2e-3, worst
+print(f'smolLM2 Q8_0 parity OK (max logit diff {worst:.2e})')
+PY
+else
+  echo "skip: $REAL_Q8 not found"
+fi
+
 echo "== Z5: jspace top-k =="
 cd "$ROOT" && "$WSPZ" jspace tools/examples/tiny_mlp.json "1,2,3" --suggest 2 > /tmp/opencode/parity_jspace.txt
 grep -q 'directions=2' /tmp/opencode/parity_jspace.txt

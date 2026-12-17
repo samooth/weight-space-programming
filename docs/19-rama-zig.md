@@ -181,6 +181,11 @@ También se carga un GGUF real de llama.cpp mapeando nombres (`token_embd`,
 (diferencia máxima de logits 2,8e-4 contra un forward NumPy independiente en
 `tools/cases/gguf_llama_reference.py`, mismo argmax).
 
-Limitaciones restantes: el writer GGUF emite F32 (carga F32/F16/BF16/F64);
-no hay tokenizer ni `serve`/MCP/bench en Zig; `jspace` solo acepta entradas
-densas (MLP); head_dim debe ser `hidden / n_head`.
+El lector Zig dequantiza tipos GGML en CPU (`dequant.zig`, portado de zig-ai):
+F32/F16/BF16/F64, enteros, Q4_0/1, Q5_0/1, Q8_0/1, Q2_K–Q6_K, Q8_K, MXFP4 y
+NVFP4. Verificado con SmolLM2-135M en F16 y Q8_0. Los tipos IQ/TQ (que
+necesitan tablas de búsqueda grandes) aún no se soportan.
+
+Limitaciones restantes: el writer GGUF emite F32; no hay tokenizer ni
+`serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
+debe ser `hidden / n_head`.

@@ -2,6 +2,7 @@
 //! Implements the GGUF layout used by llama.cpp/ggml without external deps.
 
 const std = @import("std");
+const dequant = @import("dequant.zig");
 
 pub const TensorInfo = struct {
     name: []const u8,
@@ -176,8 +177,9 @@ pub fn readInfo(allocator: std.mem.Allocator, data: []const u8) !Info {
     };
 }
 
-/// Read one tensor's raw values and convert them to f32.
-/// Supported GGUF types: F32 (0), F16 (1), F64 (28), BF16 (30).
+/// Read one tensor's raw values and dequantize them to f32.
+/// Block-quantized types (Q4_K, Q6_K, Q8_0, ...) are supported through
+/// ``dequant.zig``; unsupported types return ``error.UnsupportedGgufDtype``.
 pub fn tensorValues(
     allocator: std.mem.Allocator,
     file_data: []const u8,
@@ -186,43 +188,20 @@ pub fn tensorValues(
 ) ![]f32 {
     var numel: usize = 1;
     for (tensor.dims) |d| numel *= @intCast(d);
-    // GGML type ids: 0=F32, 1=F16, 28=F64, 30=BF16 (others are block quants).
-    const element_size: usize = switch (tensor.dtype) {
-        0 => 4,
-        1 => 2,
-        28 => 8,
-        30 => 2,
-        else => return error.UnsupportedGgufDtype,
-    };
+    if (numel == 0) return allocator.alloc(f32, 0);
+
+    const layout = dequant.blockLayout(tensor.dtype) orelse return error.UnsupportedGgufDtype;
+    if (numel % layout.block_size != 0) return error.InvalidGgufTensor;
+    const n_blocks = numel / layout.block_size;
+    const nbytes = n_blocks * layout.type_size;
+
     const start = info.data_start + @as(usize, @intCast(tensor.offset));
-    const end = start + numel * element_size;
+    const end = start + nbytes;
     if (end > file_data.len) return error.TruncatedGguf;
+
     const out = try allocator.alloc(f32, numel);
-    const bytes = file_data[start..end];
-    switch (tensor.dtype) {
-        0 => for (0..numel) |i| {
-            const b = bytes[i * 4 ..][0..4];
-            out[i] = @bitCast(std.mem.readInt(u32, @ptrCast(b.ptr), .little));
-        },
-        1 => for (0..numel) |i| {
-            const b = bytes[i * 2 ..][0..2];
-            const half: f16 = @bitCast(std.mem.readInt(u16, @ptrCast(b.ptr), .little));
-            out[i] = @floatCast(half);
-        },
-        28 => for (0..numel) |i| {
-            const b = bytes[i * 8 ..][0..8];
-            const bits = std.mem.readInt(u64, @ptrCast(b.ptr), .little);
-            const value: f64 = @bitCast(bits);
-            out[i] = @floatCast(value);
-        },
-        30 => for (0..numel) |i| {
-            const b = bytes[i * 2 ..][0..2];
-            const bits = std.mem.readInt(u16, @ptrCast(b.ptr), .little);
-            const wide: u32 = @as(u32, bits) << 16;
-            out[i] = @bitCast(wide);
-        },
-        else => unreachable,
-    }
+    errdefer allocator.free(out);
+    dequant.dequantBlock(tensor.dtype, file_data[start..end], out);
     return out;
 }
 
