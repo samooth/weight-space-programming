@@ -186,6 +186,12 @@ F32/F16/BF16/F64, enteros, Q4_0/1, Q5_0/1, Q8_0/1, Q2_K–Q6_K, Q8_K, MXFP4 y
 NVFP4. Verificado con SmolLM2-135M en F16 y Q8_0. Los tipos IQ/TQ (que
 necesitan tablas de búsqueda grandes) aún no se soportan.
 
-Limitaciones restantes: el writer GGUF emite F32; no hay tokenizer ni
-`serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
-debe ser `hidden / n_head`.
+Tokenizer byte-level BPE portado de zig-ai (`tokenizer/`): vocabulario y merges
+desde GGUF, pre-tokenización GPT-2, encode/decode. Paridad exacta con el
+tokenizer GPT-2 de Hugging Face en 10 textos (incluye código, acentos y emoji)
+más roundtrip de detokenización. `wspz probe --text`, `wspz tokenize` y
+`wspz detokenize` ya lo usan.
+
+Limitaciones restantes: el writer GGUF emite F32; no hay `serve`/MCP/bench en
+Zig; `jspace` solo acepta entradas densas (MLP); head_dim debe ser
+`hidden / n_head`.

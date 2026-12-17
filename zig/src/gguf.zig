@@ -18,6 +18,8 @@ pub const MetaValue = union(enum) {
     float: f32,
     boolean: bool,
     string: []const u8,
+    /// Kept string arrays (tokenizer vocab/merges). Slices point into the file buffer.
+    strings: [][]const u8,
     array_len: u64,
 };
 
@@ -32,6 +34,7 @@ pub const Info = struct {
 
 const Reader = struct {
     data: []const u8,
+    allocator: std.mem.Allocator,
     pos: usize = 0,
 
     fn bytes(self: *Reader, n: usize) ![]const u8 {
@@ -56,7 +59,7 @@ const Reader = struct {
         return self.bytes(@intCast(len));
     }
 
-    fn value(self: *Reader, value_type: u32) !MetaValue {
+    fn value(self: *Reader, value_type: u32, key: []const u8) !MetaValue {
         return switch (value_type) {
             0 => .{ .uint = (try self.bytes(1))[0] },
             1 => .{ .int = @as(i8, @bitCast((try self.bytes(1))[0])) },
@@ -99,6 +102,12 @@ const Reader = struct {
             9 => {
                 const element_type = try self.u32le();
                 const count = try self.u64le();
+                if (element_type == 8 and keepStringArray(key)) {
+                    const items = try self.allocator.alloc([]const u8, @intCast(count));
+                    var read: u64 = 0;
+                    while (read < count) : (read += 1) items[@intCast(read)] = try self.string();
+                    return .{ .strings = items };
+                }
                 var i: u64 = 0;
                 while (i < count) : (i += 1) try self.skipValue(element_type);
                 return .{ .array_len = count };
@@ -126,8 +135,13 @@ const Reader = struct {
 };
 
 /// Parse only the header and tensor descriptors; tensor data is not loaded.
+fn keepStringArray(key: []const u8) bool {
+    if (!std.mem.startsWith(u8, key, "tokenizer.ggml.")) return false;
+    return std.mem.endsWith(u8, key, ".tokens") or std.mem.endsWith(u8, key, ".merges");
+}
+
 pub fn readInfo(allocator: std.mem.Allocator, data: []const u8) !Info {
-    var r = Reader{ .data = data };
+    var r = Reader{ .data = data, .allocator = allocator };
     const magic = try r.bytes(4);
     if (!std.mem.eql(u8, magic, "GGUF")) return error.InvalidGguf;
     const version = try r.u32le();
@@ -141,7 +155,7 @@ pub fn readInfo(allocator: std.mem.Allocator, data: []const u8) !Info {
     while (i < metadata_count) : (i += 1) {
         const key = try r.string();
         const value_type = try r.u32le();
-        const parsed = try r.value(value_type);
+        const parsed = try r.value(value_type, key);
         if (std.mem.eql(u8, key, "general.alignment")) {
             if (parsed == .uint) alignment = @intCast(parsed.uint);
         }
@@ -273,6 +287,13 @@ pub fn writeBundle(
 }
 
 pub fn freeInfo(allocator: std.mem.Allocator, info: *Info) void {
+    var it = info.metadata.valueIterator();
+    while (it.next()) |value| {
+        switch (value.*) {
+            .strings => |items| allocator.free(items),
+            else => {},
+        }
+    }
     info.metadata.deinit();
     for (info.tensors.items) |t| {
         allocator.free(t.name);

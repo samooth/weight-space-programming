@@ -109,6 +109,9 @@ pub const Bundle = struct {
     source: []const u8,
     /// Numeric model metadata (n_head, n_ctx, ...), keyed by name.
     meta: std.StringHashMap(f64),
+    /// GGUF tokenizer vocabulary and merges (owned copies, null if absent).
+    tokenizer_tokens: ?[][]const u8 = null,
+    tokenizer_merges: ?[][]const u8 = null,
 
     pub fn init(allocator: std.mem.Allocator, source: []const u8) Bundle {
         return .{
@@ -124,6 +127,8 @@ pub const Bundle = struct {
         self.tensors.deinit(self.allocator);
         self.allocator.free(self.source);
         self.meta.deinit();
+        if (self.tokenizer_tokens) |items| freeStringArray(self.allocator, items);
+        if (self.tokenizer_merges) |items| freeStringArray(self.allocator, items);
     }
 
     pub fn metaInt(self: Bundle, key: []const u8) ?usize {
@@ -182,6 +187,25 @@ fn flattenNumbers(allocator: std.mem.Allocator, value: std.json.Value, out: *std
     }
 }
 
+fn ownStringArray(allocator: std.mem.Allocator, items: [][]const u8) ![][]const u8 {
+    const out = try allocator.alloc([]const u8, items.len);
+    var filled: usize = 0;
+    errdefer {
+        for (out[0..filled]) |item| allocator.free(item);
+        allocator.free(out);
+    }
+    for (items, 0..) |item, i| {
+        out[i] = try allocator.dupe(u8, item);
+        filled = i + 1;
+    }
+    return out;
+}
+
+fn freeStringArray(allocator: std.mem.Allocator, items: [][]const u8) void {
+    for (items) |item| allocator.free(item);
+    allocator.free(items);
+}
+
 fn info_metadata_number(info: gguf.Info, key: []const u8) ?f64 {
     const value = info.metadata.get(key) orelse return null;
     return switch (value) {
@@ -226,6 +250,13 @@ pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bun
         if (info_metadata_number(info, key)) |number| try bundle.meta.put(item.wsp, number);
     }
     if (info_metadata_number(info, "general.alignment")) |number| try bundle.meta.put("alignment", number);
+
+    if (info.metadata.get("tokenizer.ggml.tokens")) |value| {
+        if (value == .strings) bundle.tokenizer_tokens = try ownStringArray(allocator, value.strings);
+    }
+    if (info.metadata.get("tokenizer.ggml.merges")) |value| {
+        if (value == .strings) bundle.tokenizer_merges = try ownStringArray(allocator, value.strings);
+    }
 
     for (info.tensors.items) |t| {
         const values = try gguf.tensorValues(allocator, data, info, t);

@@ -503,7 +503,7 @@ def _parse_single_shard(
                 return _read_str()
             if vtype == 9:  # ARRAY
                 etype, count = struct.unpack("<IQ", reader.read(12))
-                keep_tokens = key_name == "tokenizer.ggml.tokens" and etype == 8
+                keep_tokens = key_name in ("tokenizer.ggml.tokens", "tokenizer.ggml.merges") and etype == 8
                 if keep_tokens:
                     return [_read_str() for _ in range(count)]
                 if count <= 32 and etype in _SCALAR_FMT:

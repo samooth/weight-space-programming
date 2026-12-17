@@ -185,6 +185,14 @@ else
   echo "skip: $REAL_Q8 not found"
 fi
 
+echo "== Z4: GGUF tokenizer parity (HF GPT-2 BPE) =="
+REAL_TOK=/jardin/models/SmolLM2-135M-Instruct-F16.gguf
+if [ -f "$REAL_TOK" ]; then
+  (cd "$ROOT" && "$PY" tools/cases/gguf_tokenizer_reference.py "$REAL_TOK" "$WSPZ")
+else
+  echo "skip: $REAL_TOK not found"
+fi
+
 echo "== Z5: jspace top-k =="
 cd "$ROOT" && "$WSPZ" jspace tools/examples/tiny_mlp.json "1,2,3" --suggest 2 > /tmp/opencode/parity_jspace.txt
 grep -q 'directions=2' /tmp/opencode/parity_jspace.txt

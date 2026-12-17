@@ -4,6 +4,7 @@ const probe_mod = @import("probe.zig");
 const gguf = @import("gguf.zig");
 const hooks_mod = @import("hooks.zig");
 const transformer = @import("transformer.zig");
+const tokenizer_mod = @import("tokenizer.zig");
 
 fn writeOut(io: std.Io, text: []const u8) !void {
     try std.Io.File.stdout().writeStreamingAll(io, text);
@@ -200,7 +201,8 @@ pub fn main(init: std.process.Init) !void {
             "wspz commands:\n" ++
                 "  info FILE.gguf | fingerprint FILE | manifest FILE | inspect FILE\n" ++
                 "  diff A B | audit FILE --against MANIFEST\n" ++
-                "  probe FILE INPUT [--top-k N] [--max-passes N]\n" ++
+                "  probe FILE INPUT|--text TEXT [--top-k N] [--max-passes N]\n" ++
+                "  tokenize FILE --text TEXT | detokenize FILE --ids IDS\n" ++
                 "  jspace FILE INPUT\n" ++
                 "  edit FILE --op scale|prune|rank1|project_out|merge|graft --tensor NAME --out OUT\n" ++
                 "           (merge/graft use --other FILE [--alpha F|--tensors NAMES])\n" ++
@@ -353,9 +355,18 @@ pub fn main(init: std.process.Init) !void {
         const input_text = try require(args, 3, io, "usage: wspz probe FILE INPUT\n");
         const top_k = if (flagValue(args, "--top-k")) |v| try std.fmt.parseInt(usize, v, 10) else 5;
         const max_passes = if (flagValue(args, "--max-passes")) |v| try std.fmt.parseInt(usize, v, 10) else null;
-        const input = try parseVector(allocator, input_text);
         var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
+        const input: []f32 = if (flagValue(args, "--text")) |text| blk: {
+            const ids = tokenizer_mod.encode(allocator, &bundle, text) catch |err| {
+                const msg = try std.fmt.allocPrint(allocator, "tokenizer failed: {s}\n", .{@errorName(err)});
+                try writeErr(io, msg);
+                std.process.exit(2);
+            };
+            const as_f32 = try allocator.alloc(f32, ids.len);
+            for (ids, 0..) |id, i| as_f32[i] = @floatFromInt(id);
+            break :blk as_f32;
+        } else try parseVector(allocator, input_text);
         const result = runProbe(allocator, &bundle, input, top_k, max_passes) catch |err| {
             const msg = try std.fmt.allocPrint(allocator, "probe failed: {s}\n", .{@errorName(err)});
             try writeErr(io, msg);
@@ -471,6 +482,43 @@ pub fn main(init: std.process.Init) !void {
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = out_path, .data = page.items });
         const line = try std.fmt.allocPrint(allocator, "wrote {s}\n", .{out_path});
         try writeOut(io, line);
+        return;
+    }
+
+    if (std.mem.eql(u8, cmd, "tokenize") or std.mem.eql(u8, cmd, "detokenize")) {
+        const path = try require(args, 2, io, "usage: wspz tokenize FILE --text TEXT | --ids IDS\n");
+        var bundle = try loadAny(io, allocator, path);
+        defer bundle.deinit();
+        var out = std.ArrayList(u8).empty;
+        defer out.deinit(allocator);
+        if (std.mem.eql(u8, cmd, "tokenize")) {
+            const text = flagValue(args, "--text") orelse {
+                try writeErr(io, "--text required\n");
+                std.process.exit(2);
+            };
+            const ids = try tokenizer_mod.encode(allocator, &bundle, text);
+            for (ids, 0..) |id, i| {
+                if (i > 0) try out.append(allocator, ',');
+                try appendFmt(allocator, &out, "{d}", .{id});
+            }
+        } else {
+            const raw = flagValue(args, "--ids") orelse {
+                try writeErr(io, "--ids required\n");
+                std.process.exit(2);
+            };
+            var ids = std.ArrayList(u32).empty;
+            defer ids.deinit(allocator);
+            var it = std.mem.splitScalar(u8, raw, ',');
+            while (it.next()) |part| {
+                const cleaned = std.mem.trim(u8, part, " \t");
+                if (cleaned.len == 0) continue;
+                try ids.append(allocator, try std.fmt.parseInt(u32, cleaned, 10));
+            }
+            const text = try tokenizer_mod.decode(allocator, &bundle, ids.items);
+            try out.appendSlice(allocator, text);
+        }
+        try out.append(allocator, '\n');
+        try writeOut(io, out.items);
         return;
     }
 
