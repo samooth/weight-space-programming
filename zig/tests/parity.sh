@@ -218,6 +218,12 @@ else
   echo "skip: $REAL_TOK not found"
 fi
 
+echo "== Z5: jspace transformer (embedding Jacobian) =="
+(cd "$ROOT" && "$WSPZ" jspace tools/examples/tiny_llama.json "1,2,3" --dim 8 --suggest 2 > /tmp/opencode/parity_jspace_tf.txt)
+grep -q 'jspace(transformer) shape=\[8,8\] passes=17 directions=2' /tmp/opencode/parity_jspace_tf.txt
+grep -q '  2: singular=' /tmp/opencode/parity_jspace_tf.txt
+echo "jspace transformer OK"
+
 echo "== Z5: jspace top-k =="
 cd "$ROOT" && "$WSPZ" jspace tools/examples/tiny_mlp.json "1,2,3" --suggest 2 > /tmp/opencode/parity_jspace.txt
 grep -q 'directions=2' /tmp/opencode/parity_jspace.txt

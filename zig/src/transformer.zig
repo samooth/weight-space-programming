@@ -196,6 +196,18 @@ pub fn forwardLogits(
     config: Config,
     hooks: hooks_mod.WspHooks,
 ) ![]f32 {
+    return forwardLogitsPerturbed(allocator, bundle, tokens, config, hooks, null);
+}
+
+/// Like forwardLogits, adding `delta` to the last token's embedding.
+pub fn forwardLogitsPerturbed(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    tokens: []const usize,
+    config: Config,
+    hooks: hooks_mod.WspHooks,
+    delta: ?[]const f32,
+) ![]f32 {
     if (tokens.len == 0) return error.EmptyInput;
     if (tokens.len > config.n_ctx) return error.ContextLengthExceeded;
     const d = config.n_embd;
@@ -218,6 +230,11 @@ pub fn forwardLogits(
     for (tokens, 0..) |token, pos| {
         if (token >= config.vocab) return error.TokenOutOfRange;
         for (0..d) |i| hidden[pos * d + i] = tok_emb.values[token * d + i];
+    }
+    if (delta) |values| {
+        if (values.len != d) return error.InvalidTensorShape;
+        const last = (seq - 1) * d;
+        for (0..d) |i| hidden[last + i] += values[i];
     }
     const has_pos = pick(bundle, "pos_emb.weight", "position_embd.weight") != null;
     if (pick(bundle, "pos_emb.weight", "position_embd.weight")) |pos_emb| {
@@ -1081,4 +1098,61 @@ test "logit lens projects a hidden state through the head" {
     defer allocator.free(top);
     try std.testing.expectEqual(@as(usize, 2), top[0].index); // [2,1,3,1.5]
     try std.testing.expectEqual(@as(usize, 0), top[1].index);
+}
+
+pub const EmbeddingJacobian = struct {
+    matrix: []f32,
+    outputs: []usize,
+    rows: usize,
+    cols: usize,
+    passes: usize,
+};
+
+/// Jacobian of the top-k output logits with respect to the last token's
+/// embedding, computed by central finite differences.
+pub fn jacobianLastEmbedding(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    tokens: []const usize,
+    config: Config,
+    top_outputs: usize,
+    max_passes: ?usize,
+    dim: usize,
+) !EmbeddingJacobian {
+    const eps: f32 = 1e-3;
+    const cols = @min(@max(1, dim), config.n_embd);
+    const passes = 1 + 2 * cols;
+    if (max_passes) |limit| {
+        if (passes > limit) return error.BudgetExceeded;
+    }
+
+    const base = try forwardLogitsPerturbed(allocator, bundle, tokens, config, .{}, null);
+    defer allocator.free(base);
+
+    const order = try allocator.alloc(usize, base.len);
+    defer allocator.free(order);
+    for (order, 0..) |*v, i| v.* = i;
+    std.mem.sort(usize, order, base, lessLogitIndex);
+    const rows = @min(top_outputs, base.len);
+    const outputs = try allocator.dupe(usize, order[0..rows]);
+
+    const matrix = try allocator.alloc(f32, rows * cols);
+    // The perturbation vector always spans the full embedding; only the
+    // first `cols` coordinates are explored.
+    const delta = try allocator.alloc(f32, config.n_embd);
+    defer allocator.free(delta);
+    @memset(delta, 0);
+    for (0..cols) |c| {
+        delta[c] = eps;
+        const plus = try forwardLogitsPerturbed(allocator, bundle, tokens, config, .{}, delta);
+        defer allocator.free(plus);
+        delta[c] = -eps;
+        const minus = try forwardLogitsPerturbed(allocator, bundle, tokens, config, .{}, delta);
+        defer allocator.free(minus);
+        delta[c] = 0;
+        for (0..rows) |r| {
+            matrix[r * cols + c] = (plus[outputs[r]] - minus[outputs[r]]) / (2 * eps);
+        }
+    }
+    return .{ .matrix = matrix, .outputs = outputs, .rows = rows, .cols = cols, .passes = passes };
 }

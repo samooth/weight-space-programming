@@ -243,6 +243,12 @@ logit lens (`--capture logit_lens`): estados ocultos por capa vía
 `WspHooks.on_hidden`, proyección con la norma final y la cabeza de salida, y
 top-k con etiquetas de token legibles. Verificado en SmolLM2 (30 capas).
 
+`jspace` en transformer: Jacobiano de los 8 logits más probables respecto al
+embedding del último token por diferencias centrales, con `--dim N` para acotar
+las coordenadas exploradas (por defecto 64; `passes = 1 + 2*N`) y direcciones de
+máxima sensibilidad por iteración de potencias. Verificado en tiny_llama
+(shape [8,8], 17 pasadas) y en SmolLM2.
+
 Limitaciones restantes: no hay
 `serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
 debe ser `hidden / n_head`; los tipos IQ/TQ no están soportados.

@@ -28,7 +28,7 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 ## P2 — compatibilidad y ecosistema
 
 - [ ] Tipos IQ/TQ (portar tablas con atribución).
-- [ ] `jspace` para transformer (Jacobiano respecto a embeddings).
+- [x] `jspace` para transformer (Jacobiano respecto a embeddings, `--dim` acotado).
 - [ ] `serve` / MCP / `bench` en Zig.
 - [ ] Batching / varias secuencias.
 - [ ] MoE y arquitecturas híbridas (Qwen3.5, DeepSeek).

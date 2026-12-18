@@ -294,7 +294,7 @@ fn commandUsage(cmd: []const u8) ?[]const u8 {
         .{ "detokenize", "wspz detokenize FILE --ids IDS" },
         .{ "generate", "wspz generate FILE (--ids IDS|--text TEXT) [-n N] [--temperature T] [--top-k-sample K] [--top-p P] [--min-p P] [--repetition-penalty R] [--kv-quant q8_0] [--seed S] [--compare OTHER] [--out PAGE]" },
         .{ "edit", "wspz edit FILE --op OP --tensor NAME --out OUT [--other FILE] [--alpha F|--tensors NAMES] [--quant f32|q8_0|q4_k]" },
-        .{ "jspace", "wspz jspace FILE INPUT [--suggest N]" },
+        .{ "jspace", "wspz jspace FILE INPUT|--text TEXT [--suggest N] [--dim N] [--max-passes N]" },
         .{ "microscope", "wspz microscope FILE INPUT [--compare OTHER] --out PAGE [--template FILE]" },
     };
     for (entries) |entry| {
@@ -337,6 +337,12 @@ fn runProbe(
     max_passes: ?usize,
 ) !probe_mod.ProbeResult {
     return runProbeHooks(allocator, bundle, input, top_k, max_passes, .{});
+}
+
+fn appendFmtTo(io: std.Io, allocator: std.mem.Allocator, comptime fmt: []const u8, args: anytype) !void {
+    const text = try std.fmt.allocPrint(allocator, fmt, args);
+    defer allocator.free(text);
+    try writeOut(io, text);
 }
 
 fn require(args: []const []const u8, index: usize, io: std.Io, usage: []const u8) ![]const u8 {
@@ -820,30 +826,68 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (std.mem.eql(u8, cmd, "jspace")) {
-        const path = try require(args, 2, io, "usage: wspz jspace FILE INPUT\n");
-        const input_text = try require(args, 3, io, "usage: wspz jspace FILE INPUT\n");
-        const input = try parseVector(allocator, input_text);
+        const path = try require(args, 2, io, "usage: wspz jspace FILE INPUT|--text TEXT [--suggest N]\n");
         var bundle = try loadAny(io, allocator, path);
         defer bundle.deinit();
-        if (transformer.isTransformer(&bundle)) {
-            try writeErr(io, "jspace needs a dense input; transformer bundles use token ids (use probe)\n");
-            std.process.exit(2);
-        }
-        const j = try probe_mod.jacobian(allocator, &bundle, input, .relu, null);
         const suggest = if (flagValue(args, "--suggest")) |v| try std.fmt.parseInt(usize, v, 10) else 1;
+        const max_passes = if (flagValue(args, "--max-passes")) |v| try std.fmt.parseInt(usize, v, 10) else null;
+        // Embedding coordinates explored by the finite-difference Jacobian.
+        const dim = if (flagValue(args, "--dim")) |v| try std.fmt.parseInt(usize, v, 10) else 64;
+
+        if (transformer.isTransformer(&bundle)) {
+            const config = try transformer.inferConfig(allocator, &bundle);
+            var tokens = std.ArrayList(usize).empty;
+            defer tokens.deinit(allocator);
+            if (flagValue(args, "--text")) |text| {
+                const ids = try tokenizer_mod.encode(allocator, &bundle, text);
+                for (ids) |id| try tokens.append(allocator, id);
+            } else {
+                const input_text = try require(args, 3, io, "usage: wspz jspace FILE INPUT|--text TEXT\n");
+                const values = try parseVector(allocator, input_text);
+                for (values) |value| {
+                    if (value < 0 or value != @floor(value)) {
+                        try writeErr(io, "transformer jspace expects integer token ids\n");
+                        std.process.exit(2);
+                    }
+                    try tokens.append(allocator, @intFromFloat(value));
+                }
+            }
+            const j = transformer.jacobianLastEmbedding(allocator, &bundle, tokens.items, config, 8, max_passes, dim) catch |err| {
+                const msg = try std.fmt.allocPrint(allocator, "jspace failed: {s}\n", .{@errorName(err)});
+                try writeErr(io, msg);
+                std.process.exit(2);
+            };
+            const directions = try probe_mod.topSensitivityDirections(allocator, j.matrix, j.rows, j.cols, suggest, 64);
+            try appendFmtTo(io, allocator, "jspace(transformer) shape=[{d},{d}] passes={d} directions={d}\n", .{ j.rows, j.cols, j.passes, directions.len });
+            for (j.outputs, 0..) |output, r| {
+                try appendFmtTo(io, allocator, "  output[{d}] = token {d}\n", .{ r, output });
+            }
+            for (directions, 0..) |d, i| {
+                var line = std.ArrayList(u8).empty;
+                defer line.deinit(allocator);
+                try appendFmt(allocator, &line, "  {d}: singular={d:.6} direction=[", .{ i + 1, d.singular_value });
+                for (d.vector, 0..) |v, k| {
+                    if (k > 0) try line.appendSlice(allocator, ",");
+                    try appendFmt(allocator, &line, "{d:.6}", .{v});
+                }
+                try line.appendSlice(allocator, "]\n");
+                try writeOut(io, line.items);
+            }
+            return;
+        }
+
+        const input_text = try require(args, 3, io, "usage: wspz jspace FILE INPUT\n");
+        const input = try parseVector(allocator, input_text);
+        const j = try probe_mod.jacobian(allocator, &bundle, input, .relu, null);
         const directions = try probe_mod.topSensitivityDirections(allocator, j.matrix, j.rows, j.cols, suggest, 256);
-        const head = try std.fmt.allocPrint(allocator, "jspace shape=[{d},{d}] passes={d} directions={d}\n", .{ j.rows, j.cols, j.passes, directions.len });
-        try writeOut(io, head);
+        try appendFmtTo(io, allocator, "jspace shape=[{d},{d}] passes={d} directions={d}\n", .{ j.rows, j.cols, j.passes, directions.len });
         for (directions, 0..) |d, i| {
             var line = std.ArrayList(u8).empty;
             defer line.deinit(allocator);
-            const pre = try std.fmt.allocPrint(allocator, "  {d}: singular={d:.6} direction=[", .{ i + 1, d.singular_value });
-            try line.appendSlice(allocator, pre);
+            try appendFmt(allocator, &line, "  {d}: singular={d:.6} direction=[", .{ i + 1, d.singular_value });
             for (d.vector, 0..) |v, k| {
                 if (k > 0) try line.appendSlice(allocator, ",");
-                const part = try std.fmt.allocPrint(allocator, "{d:.6}", .{v});
-                defer allocator.free(part);
-                try line.appendSlice(allocator, part);
+                try appendFmt(allocator, &line, "{d:.6}", .{v});
             }
             try line.appendSlice(allocator, "]\n");
             try writeOut(io, line.items);
