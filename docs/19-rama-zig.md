@@ -227,6 +227,11 @@ independiente. Es más lossy que Q8_0: en SmolLM2 el coseno de logits baja a
 tamaño sea crítico. El layout Q4_K está validado; la calidad no iguala al
 algoritmo optimizado de ggml.
 
+KV cache paged: bloques de 16 posiciones asignados bajo demanda, truncado y
+liberación, y almacenamiento K/V opcional en Q8_0 (`--kv-quant q8_0`).
+Verificado que reduce a la mitad la memoria por bloque y que la generación
+greedy coincide con el cache F32.
+
 Limitaciones restantes: no hay
 `serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
 debe ser `hidden / n_head`; los tipos IQ/TQ no están soportados.

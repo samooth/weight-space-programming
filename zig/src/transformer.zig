@@ -402,44 +402,195 @@ pub fn probeTransformer(
 // ---------------------------------------------------------------------------
 
 /// Per-layer key/value cache for GQA, layout [layer][position][kv_dim].
+/// Paged KV cache: fixed-size blocks are allocated on demand per layer, so a
+/// long-context run only pays for the positions it actually uses.
+pub const KvDtype = enum { f32, q8_0 };
+
 pub const KvCache = struct {
     allocator: std.mem.Allocator,
     n_layer: usize,
-    max_seq: usize,
     kv_dim: usize,
-    k: []f32,
-    v: []f32,
+    block_size: usize,
+    max_positions: usize,
+    dtype: KvDtype,
+    groups: usize,
+    layers: []std.ArrayList(Block),
+    scratch_k: []f32,
+    scratch_v: []f32,
     len: usize = 0,
 
+    pub const Block = struct {
+        k: []f32 = &.{},
+        v: []f32 = &.{},
+        kq: []i8 = &.{},
+        vq: []i8 = &.{},
+        ks: []f32 = &.{},
+        vs: []f32 = &.{},
+    };
+
     pub fn init(allocator: std.mem.Allocator, config: Config, max_seq: usize) !KvCache {
+        return initWithDtype(allocator, config, max_seq, .f32);
+    }
+
+    pub fn initWithDtype(allocator: std.mem.Allocator, config: Config, max_seq: usize, dtype: KvDtype) !KvCache {
         const kv_dim = config.n_head_kv * (config.n_embd / config.n_head);
-        const total = config.n_layer * max_seq * kv_dim;
-        const k = try allocator.alloc(f32, total);
-        errdefer allocator.free(k);
-        const v = try allocator.alloc(f32, total);
+        const layers = try allocator.alloc(std.ArrayList(Block), config.n_layer);
+        for (layers) |*layer| layer.* = .empty;
+        const scratch_k = try allocator.alloc(f32, kv_dim);
+        errdefer allocator.free(scratch_k);
+        const scratch_v = try allocator.alloc(f32, kv_dim);
         return .{
             .allocator = allocator,
             .n_layer = config.n_layer,
-            .max_seq = max_seq,
             .kv_dim = kv_dim,
-            .k = k,
-            .v = v,
+            .block_size = 16,
+            .max_positions = max_seq,
+            .dtype = dtype,
+            .groups = (kv_dim + 31) / 32,
+            .layers = layers,
+            .scratch_k = scratch_k,
+            .scratch_v = scratch_v,
         };
     }
 
+    fn freeBlock(self: *KvCache, block: Block) void {
+        if (block.k.len > 0) self.allocator.free(block.k);
+        if (block.v.len > 0) self.allocator.free(block.v);
+        if (block.kq.len > 0) self.allocator.free(block.kq);
+        if (block.vq.len > 0) self.allocator.free(block.vq);
+        if (block.ks.len > 0) self.allocator.free(block.ks);
+        if (block.vs.len > 0) self.allocator.free(block.vs);
+    }
+
     pub fn deinit(self: *KvCache) void {
-        self.allocator.free(self.k);
-        self.allocator.free(self.v);
+        for (self.layers) |*layer| {
+            for (layer.items) |block| self.freeBlock(block);
+            layer.deinit(self.allocator);
+        }
+        self.allocator.free(self.layers);
+        self.allocator.free(self.scratch_k);
+        self.allocator.free(self.scratch_v);
     }
 
-    fn kAt(self: *KvCache, layer: usize, pos: usize) []f32 {
-        const base = (layer * self.max_seq + pos) * self.kv_dim;
-        return self.k[base..][0..self.kv_dim];
+    fn ensureLayerBlocks(self: *KvCache, layer: *std.ArrayList(Block), count: usize) !void {
+        const elements = self.block_size * self.kv_dim;
+        while (layer.items.len < count) {
+            var block = Block{};
+            switch (self.dtype) {
+                .f32 => {
+                    block.k = try self.allocator.alloc(f32, elements);
+                    errdefer self.allocator.free(block.k);
+                    block.v = try self.allocator.alloc(f32, elements);
+                },
+                .q8_0 => {
+                    block.kq = try self.allocator.alloc(i8, elements);
+                    errdefer self.allocator.free(block.kq);
+                    block.vq = try self.allocator.alloc(i8, elements);
+                    block.ks = try self.allocator.alloc(f32, self.block_size * self.groups);
+                    block.vs = try self.allocator.alloc(f32, self.block_size * self.groups);
+                },
+            }
+            try layer.append(self.allocator, block);
+        }
     }
 
-    fn vAt(self: *KvCache, layer: usize, pos: usize) []f32 {
-        const base = (layer * self.max_seq + pos) * self.kv_dim;
-        return self.v[base..][0..self.kv_dim];
+    /// Allocate enough blocks for `positions` tokens on every layer.
+    pub fn ensure(self: *KvCache, positions: usize) !void {
+        if (positions > self.max_positions) return error.ContextLengthExceeded;
+        const blocks = (positions + self.block_size - 1) / self.block_size;
+        for (self.layers) |*layer| try self.ensureLayerBlocks(layer, blocks);
+    }
+
+    /// Drop everything beyond `n` positions, freeing whole unused blocks.
+    pub fn truncate(self: *KvCache, n: usize) void {
+        if (n >= self.len) return;
+        self.len = n;
+        const keep = (n + self.block_size - 1) / self.block_size;
+        for (self.layers) |*layer| {
+            while (layer.items.len > keep) {
+                self.freeBlock(layer.pop().?);
+            }
+        }
+    }
+
+    pub fn release(self: *KvCache) void {
+        self.len = 0;
+        for (self.layers) |*layer| {
+            for (layer.items) |block| self.freeBlock(block);
+            layer.clearRetainingCapacity();
+        }
+    }
+
+    /// Bytes actually allocated (not the theoretical maximum).
+    pub fn allocatedBytes(self: KvCache) usize {
+        var blocks: usize = 0;
+        for (self.layers) |layer| blocks += layer.items.len;
+        const per_block = switch (self.dtype) {
+            .f32 => self.block_size * self.kv_dim * @sizeOf(f32) * 2,
+            .q8_0 => self.block_size * self.kv_dim * @sizeOf(i8) * 2 +
+                self.block_size * self.groups * @sizeOf(f32) * 2,
+        };
+        return blocks * per_block;
+    }
+
+    fn storeQ8(dst: []i8, scales: []f32, src: []const f32) void {
+        var group: usize = 0;
+        while (group * 32 < src.len) : (group += 1) {
+            const chunk = src[group * 32 ..][0..@min(32, src.len - group * 32)];
+            var amax: f32 = 0;
+            for (chunk) |v| amax = @max(amax, @abs(v));
+            const d = amax / 127.0;
+            scales[group] = d;
+            const inv: f32 = if (d > 0) 1.0 / d else 0;
+            for (chunk, 0..) |v, i| {
+                dst[group * 32 + i] = @intCast(@max(-127, @min(127, @as(i32, @intFromFloat(@round(v * inv))))));
+            }
+        }
+    }
+
+    fn loadQ8(dst: []f32, src: []const i8, scales: []const f32) void {
+        var group: usize = 0;
+        while (group * 32 < src.len) : (group += 1) {
+            const d = scales[group];
+            const n = @min(32, src.len - group * 32);
+            for (0..n) |i| dst[group * 32 + i] = @as(f32, @floatFromInt(src[group * 32 + i])) * d;
+        }
+    }
+
+    /// Store one position's K/V (quantizing in q8_0 mode).
+    pub fn store(self: *KvCache, layer: usize, pos: usize, k: []const f32, v: []const f32) void {
+        const block = &self.layers[layer].items[pos / self.block_size];
+        const slot = pos % self.block_size;
+        switch (self.dtype) {
+            .f32 => {
+                @memcpy(block.k[slot * self.kv_dim ..][0..self.kv_dim], k);
+                @memcpy(block.v[slot * self.kv_dim ..][0..self.kv_dim], v);
+            },
+            .q8_0 => {
+                storeQ8(block.kq[slot * self.kv_dim ..][0..self.kv_dim], block.ks[slot * self.groups ..][0..self.groups], k);
+                storeQ8(block.vq[slot * self.kv_dim ..][0..self.kv_dim], block.vs[slot * self.groups ..][0..self.groups], v);
+            },
+        }
+    }
+
+    /// K for one position. In q8_0 mode the result lives in a scratch buffer
+    /// valid until the next call.
+    pub fn kAt(self: *KvCache, layer: usize, pos: usize) []f32 {
+        const block = &self.layers[layer].items[pos / self.block_size];
+        const slot = pos % self.block_size;
+        if (self.dtype == .f32) return block.k[slot * self.kv_dim ..][0..self.kv_dim];
+        loadQ8(self.scratch_k, block.kq[slot * self.kv_dim ..][0..self.kv_dim], block.ks[slot * self.groups ..][0..self.groups]);
+        return self.scratch_k;
+    }
+
+    /// V for one position. In q8_0 mode the result lives in a scratch buffer
+    /// valid until the next call.
+    pub fn vAt(self: *KvCache, layer: usize, pos: usize) []f32 {
+        const block = &self.layers[layer].items[pos / self.block_size];
+        const slot = pos % self.block_size;
+        if (self.dtype == .f32) return block.v[slot * self.kv_dim ..][0..self.kv_dim];
+        loadQ8(self.scratch_v, block.vq[slot * self.kv_dim ..][0..self.kv_dim], block.vs[slot * self.groups ..][0..self.groups]);
+        return self.scratch_v;
     }
 };
 
@@ -464,7 +615,8 @@ pub fn forwardIncremental(
     hooks: hooks_mod.WspHooks,
 ) ![]f32 {
     if (tokens.len == 0) return error.EmptyInput;
-    if (cache.len + tokens.len > cache.max_seq) return error.ContextLengthExceeded;
+    if (cache.len + tokens.len > cache.max_positions) return error.ContextLengthExceeded;
+    try cache.ensure(cache.len + tokens.len);
     const d = config.n_embd;
     const hd = d / config.n_head;
     const q_dim = config.n_head * hd;
@@ -487,7 +639,7 @@ pub fn forwardIncremental(
     const residual = try a.alloc(f32, d);
     const mlp_hidden = try a.alloc(f32, config.n_ff);
     const gate_buf = try a.alloc(f32, config.n_ff);
-    const scores = try a.alloc(f32, cache.max_seq);
+    const scores = try a.alloc(f32, cache.max_positions);
 
     var pos = cache.len;
     while (pos < cache.len + tokens.len) : (pos += 1) {
@@ -529,8 +681,7 @@ pub fn forwardIncremental(
                 applyRope(q, pos, hd, config.n_head, config.rope_theta);
                 applyRope(k, pos, hd, config.n_head_kv, config.rope_theta);
             }
-            @memcpy(cache.kAt(layer, pos), k);
-            @memcpy(cache.vAt(layer, pos), v);
+            cache.store(layer, pos, k, v);
 
             for (0..config.n_head) |h| {
                 const qh = q[h * hd ..][0..hd];
@@ -612,6 +763,7 @@ pub const Sampling = struct {
     top_p: f32 = 1.0, // nucleus: keep the smallest prefix with mass >= top_p
     min_p: f32 = 0.0, // drop tokens below min_p * max probability
     repetition_penalty: f32 = 1.0, // 1 = off; >1 discourages repeated tokens
+    kv_dtype: KvDtype = .f32,
     seed: u64 = 0,
 
     fn next(state: *u64) f32 {
@@ -715,7 +867,7 @@ pub fn generate(
         if (1 + n_new > limit) return error.BudgetExceeded;
     }
     const config = try inferConfig(allocator, bundle);
-    var cache = try KvCache.init(allocator, config, prompt.len + n_new);
+    var cache = try KvCache.initWithDtype(allocator, config, prompt.len + n_new, sampling.kv_dtype);
     defer cache.deinit();
 
     var generated = std.ArrayList(usize).empty;
@@ -783,4 +935,68 @@ test "sampling is roughly uniform on equal logits" {
     var counts = [_]usize{ 0, 0 };
     for (0..2000) |_| counts[try sampleToken(allocator, &logits, .{ .temperature = 1.0 }, &rng)] += 1;
     try std.testing.expect(counts[0] > 800 and counts[0] < 1200);
+}
+
+test "paged KV cache allocates on demand, truncates and releases" {
+    const allocator = std.testing.allocator;
+    const config = Config{
+        .n_layer = 2,
+        .n_head = 2,
+        .n_head_kv = 2,
+        .n_embd = 8,
+        .n_ctx = 1024,
+        .vocab = 16,
+        .n_ff = 16,
+    };
+    var cache = try KvCache.init(allocator, config, 1024);
+    defer cache.deinit();
+
+    try std.testing.expectEqual(@as(usize, 0), cache.allocatedBytes());
+    try cache.ensure(20);
+    // 20 positions -> 2 blocks of 16 per layer.
+    try std.testing.expectEqual(@as(usize, 2 * 2 * 16 * 8 * 4 * 2), cache.allocatedBytes());
+    try std.testing.expect(cache.allocatedBytes() < 1024 * 2 * 8 * 4 * 2);
+
+    cache.len = 20;
+    for (cache.kAt(0, 19), 0..) |*value, i| value.* = @floatFromInt(i);
+    try std.testing.expectEqual(@as(f32, 3), cache.kAt(0, 19)[3]);
+
+    cache.truncate(5);
+    try std.testing.expectEqual(@as(usize, 1 * 2 * 16 * 8 * 4 * 2), cache.allocatedBytes());
+    cache.release();
+    try std.testing.expectEqual(@as(usize, 0), cache.allocatedBytes());
+    try std.testing.expectEqual(@as(usize, 0), cache.len);
+}
+
+test "q8_0 KV cache halves memory and roundtrips values" {
+    const allocator = std.testing.allocator;
+    const config = Config{
+        .n_layer = 2,
+        .n_head = 2,
+        .n_head_kv = 2,
+        .n_embd = 8,
+        .n_ctx = 256,
+        .vocab = 16,
+        .n_ff = 16,
+    };
+    var f32_cache = try KvCache.init(allocator, config, 256);
+    defer f32_cache.deinit();
+    var q8_cache = try KvCache.initWithDtype(allocator, config, 256, .q8_0);
+    defer q8_cache.deinit();
+
+    try f32_cache.ensure(32);
+    try q8_cache.ensure(32);
+    try std.testing.expect(q8_cache.allocatedBytes() <= f32_cache.allocatedBytes() / 2);
+
+    var k: [8]f32 = undefined;
+    var v: [8]f32 = undefined;
+    for (&k, 0..) |*x, i| x.* = @as(f32, @floatFromInt(i)) * 0.3 - 0.5;
+    for (&v, 0..) |*x, i| x.* = @as(f32, @floatFromInt(i)) * -0.2 + 0.7;
+    q8_cache.store(0, 5, &k, &v);
+    for (k, q8_cache.kAt(0, 5)) |original, restored| {
+        try std.testing.expectApproxEqAbs(original, restored, 0.01);
+    }
+    for (v, q8_cache.vAt(0, 5)) |original, restored| {
+        try std.testing.expectApproxEqAbs(original, restored, 0.01);
+    }
 }
