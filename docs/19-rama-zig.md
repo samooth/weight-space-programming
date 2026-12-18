@@ -204,8 +204,9 @@ tokens) y con la prueba de que el prompt no se recalcula (`cached_tokens`).
 página A/B autocontenida (CSP, sin red) con el mismo prompt en ambos modelos;
 ejemplo en `tools/artifacts/ab_generate.html`.
 
-Muestreo opcional con `--temperature`, `--top-k-sample` y `--seed` (PRNG
-SplitMix64 determinista); sin ellos el modo es greedy. `edit --out *.gguf`
+Muestreo opcional con `--temperature`, `--top-k-sample`, `--top-p`, `--min-p`,
+`--repetition-penalty` y `--seed` (PRNG SplitMix64 determinista); sin ellos el
+modo es greedy. `edit --out *.gguf`
 conserva la metadata de arquitectura (`n_head`, `n_head_kv`, `n_ctx`,
 `rope_theta`, `rms_eps`...), necesaria para que el modelo editado siga
 funcionando.

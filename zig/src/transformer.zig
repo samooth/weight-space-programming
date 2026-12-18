@@ -609,6 +609,9 @@ pub const GenerateResult = struct {
 pub const Sampling = struct {
     temperature: f32 = 0, // 0 = greedy
     top_k: usize = 0, // 0 = all
+    top_p: f32 = 1.0, // nucleus: keep the smallest prefix with mass >= top_p
+    min_p: f32 = 0.0, // drop tokens below min_p * max probability
+    repetition_penalty: f32 = 1.0, // 1 = off; >1 discourages repeated tokens
     seed: u64 = 0,
 
     fn next(state: *u64) f32 {
@@ -625,6 +628,18 @@ fn lessLogitIndex(ctx: []const f32, a: usize, b: usize) bool {
     return ctx[a] > ctx[b];
 }
 
+/// Apply the repetition penalty in place (llama.cpp convention: divide
+/// positive logits and multiply negative ones for every seen token).
+fn applyRepetitionPenalty(logits: []f32, history: []const usize, penalty: f32) void {
+    if (penalty == 1.0) return;
+    for (history) |token| {
+        if (token >= logits.len) continue;
+        const value = logits[token];
+        logits[token] = if (value > 0) value / penalty else value * penalty;
+    }
+}
+
+/// Sample one token: top-k -> min-p -> top-p -> temperature softmax.
 fn sampleToken(
     allocator: std.mem.Allocator,
     logits: []const f32,
@@ -632,28 +647,57 @@ fn sampleToken(
     rng: *u64,
 ) !usize {
     if (sampling.temperature <= 0) return argmax(logits);
+
     const order = try allocator.alloc(usize, logits.len);
     defer allocator.free(order);
     for (order, 0..) |*v, i| v.* = i;
     std.mem.sort(usize, order, logits, lessLogitIndex);
+
     const k = if (sampling.top_k == 0) logits.len else @min(sampling.top_k, logits.len);
     const inv_t = 1.0 / sampling.temperature;
     var max: f32 = -std.math.floatMax(f32);
     for (order[0..k]) |i| max = @max(max, logits[i] * inv_t);
-    var sum: f32 = 0;
+
     const weights = try allocator.alloc(f32, k);
     defer allocator.free(weights);
+    var sum: f32 = 0;
     for (order[0..k], 0..) |i, j| {
         weights[j] = @exp(logits[i] * inv_t - max);
         sum += weights[j];
     }
-    const draw = Sampling.next(rng) * sum;
+    for (weights) |*w| w.* /= sum;
+
+    // min-p: relative to the most likely token.
+    var count: usize = k;
+    if (sampling.min_p > 0 and k > 0) {
+        const threshold = sampling.min_p * weights[0];
+        count = 1;
+        while (count < k and weights[count] >= threshold) : (count += 1) {}
+    }
+
+    // top-p over the (already sorted) prefix.
+    if (sampling.top_p < 1.0) {
+        var cumulative: f32 = 0;
+        var nucleus: usize = 0;
+        while (nucleus < count) : (nucleus += 1) {
+            cumulative += weights[nucleus];
+            if (cumulative >= sampling.top_p) {
+                nucleus += 1;
+                break;
+            }
+        }
+        count = @max(1, nucleus);
+    }
+
+    var kept_sum: f32 = 0;
+    for (weights[0..count]) |w| kept_sum += w;
+    const draw = Sampling.next(rng) * kept_sum;
     var acc: f32 = 0;
-    for (weights, 0..) |w, j| {
+    for (weights[0..count], 0..) |w, j| {
         acc += w;
         if (draw <= acc) return order[j];
     }
-    return order[k - 1];
+    return order[count - 1];
 }
 
 /// Greedy generation with a KV cache: the prompt is prefilled once and each
@@ -676,14 +720,21 @@ pub fn generate(
 
     var generated = std.ArrayList(usize).empty;
     errdefer generated.deinit(allocator);
+    var history = std.ArrayList(usize).empty;
+    defer history.deinit(allocator);
+    try history.appendSlice(allocator, prompt);
 
     var logits = try forwardIncremental(allocator, bundle, config, &cache, prompt, .{});
     defer allocator.free(logits);
     var rng: u64 = sampling.seed;
     var step: usize = 0;
     while (step < n_new) : (step += 1) {
-        const next = try sampleToken(allocator, logits, sampling, &rng);
+        const penalized = try allocator.dupe(f32, logits);
+        defer allocator.free(penalized);
+        applyRepetitionPenalty(penalized, history.items, sampling.repetition_penalty);
+        const next = try sampleToken(allocator, penalized, sampling, &rng);
         try generated.append(allocator, next);
+        try history.append(allocator, next);
         if (step + 1 < n_new) {
             allocator.free(logits);
             const one = [_]usize{next};
@@ -695,4 +746,41 @@ pub fn generate(
         .passes = 1 + n_new,
         .cached_tokens = prompt.len,
     };
+}
+
+test "sampling filters: greedy, top-p and min-p" {
+    const allocator = std.testing.allocator;
+    const logits = [_]f32{ 0.1, 3.0, 1.5, -1.0 };
+    var rng: u64 = 42;
+    try std.testing.expectEqual(@as(usize, 1), try sampleToken(allocator, &logits, .{ .temperature = 0 }, &rng));
+    try std.testing.expectEqual(@as(usize, 1), try sampleToken(allocator, &logits, .{ .temperature = 1, .top_p = 0.5 }, &rng));
+    try std.testing.expectEqual(@as(usize, 1), try sampleToken(allocator, &logits, .{ .temperature = 1, .min_p = 1.0 }, &rng));
+    try std.testing.expectEqual(@as(usize, 1), try sampleToken(allocator, &logits, .{ .temperature = 1, .top_k = 1 }, &rng));
+}
+
+test "repetition penalty pushes seen tokens down" {
+    var logits = [_]f32{ 1.0, 1.2 };
+    applyRepetitionPenalty(&logits, &[_]usize{1}, 10.0);
+    try std.testing.expect(logits[1] < logits[0]);
+}
+
+test "sampling is deterministic per seed" {
+    const allocator = std.testing.allocator;
+    const logits = [_]f32{ 0.2, 0.1, 0.0, 0.05 };
+    var a: u64 = 7;
+    var b: u64 = 7;
+    for (0..20) |_| {
+        const x = try sampleToken(allocator, &logits, .{ .temperature = 1.0 }, &a);
+        const y = try sampleToken(allocator, &logits, .{ .temperature = 1.0 }, &b);
+        try std.testing.expectEqual(x, y);
+    }
+}
+
+test "sampling is roughly uniform on equal logits" {
+    const allocator = std.testing.allocator;
+    const logits = [_]f32{ 0, 0 };
+    var rng: u64 = 123;
+    var counts = [_]usize{ 0, 0 };
+    for (0..2000) |_| counts[try sampleToken(allocator, &logits, .{ .temperature = 1.0 }, &rng)] += 1;
+    try std.testing.expect(counts[0] > 800 and counts[0] < 1200);
 }

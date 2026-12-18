@@ -163,7 +163,7 @@ fn commandUsage(cmd: []const u8) ?[]const u8 {
         .{ "probe", "wspz probe FILE INPUT|--text TEXT [--top-k N] [--max-passes N] [--json]" },
         .{ "tokenize", "wspz tokenize FILE --text TEXT" },
         .{ "detokenize", "wspz detokenize FILE --ids IDS" },
-        .{ "generate", "wspz generate FILE (--ids IDS|--text TEXT) [-n N] [--temperature T] [--top-k-sample K] [--seed S] [--compare OTHER] [--out PAGE]" },
+        .{ "generate", "wspz generate FILE (--ids IDS|--text TEXT) [-n N] [--temperature T] [--top-k-sample K] [--top-p P] [--min-p P] [--repetition-penalty R] [--seed S] [--compare OTHER] [--out PAGE]" },
         .{ "edit", "wspz edit FILE --op OP --tensor NAME --out OUT [--other FILE] [--alpha F|--tensors NAMES] [--quant f32|q8_0|q4_k]" },
         .{ "jspace", "wspz jspace FILE INPUT [--suggest N]" },
         .{ "microscope", "wspz microscope FILE INPUT [--compare OTHER] --out PAGE [--template FILE]" },
@@ -245,7 +245,7 @@ pub fn main(init: std.process.Init) !void {
                 "  probe FILE INPUT|--text TEXT [--top-k N] [--max-passes N]\n" ++
                 "  tokenize FILE --text TEXT | detokenize FILE --ids IDS\n" ++
                 "  generate FILE (--ids IDS|--text TEXT) [-n N] [--max-passes N]\n" ++
-                "           [--temperature T] [--top-k-sample K] [--seed S] [--compare OTHER] [--out PAGE]\n" ++
+                "           [--temperature T] [--top-k-sample K] [--top-p P] [--min-p P] [--repetition-penalty R] [--seed S] [--compare OTHER] [--out PAGE]\n" ++
                 "  jspace FILE INPUT\n" ++
                 "  edit FILE --op scale|prune|rank1|project_out|merge|graft --tensor NAME --out OUT\n" ++
                 "           (merge/graft use --other FILE [--alpha F|--tensors NAMES])\n" ++
@@ -555,6 +555,9 @@ pub fn main(init: std.process.Init) !void {
         const sampling: transformer.Sampling = .{
             .temperature = if (flagValue(args, "--temperature")) |v| try std.fmt.parseFloat(f32, v) else 0,
             .top_k = if (flagValue(args, "--top-k-sample")) |v| try std.fmt.parseInt(usize, v, 10) else 0,
+            .top_p = if (flagValue(args, "--top-p")) |v| try std.fmt.parseFloat(f32, v) else 1.0,
+            .min_p = if (flagValue(args, "--min-p")) |v| try std.fmt.parseFloat(f32, v) else 0.0,
+            .repetition_penalty = if (flagValue(args, "--repetition-penalty")) |v| try std.fmt.parseFloat(f32, v) else 1.0,
             .seed = if (flagValue(args, "--seed")) |v| try std.fmt.parseInt(u64, v, 10) else 0,
         };
         const base = transformer.generate(allocator, &bundle, prompt.items, n_new, max_passes, sampling) catch |err| {

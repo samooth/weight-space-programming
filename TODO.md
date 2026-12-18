@@ -21,7 +21,7 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 - [x] Matmul vectorizado en Zig (`@Vector`, portable).
 - [x] Writer GGUF cuantizado Q8_0 y Q4_K (`--quant`).
 - [ ] KV cache eficiente (bloques, K/V cuantizadas, liberación).
-- [ ] Muestreo completo (top-p, min-p, repetition penalty).
+- [x] Muestreo completo (top-p, min-p, repetition penalty).
 - [ ] `head_dim` arbitrario (Gemma).
 - [ ] Activaciones y logit lens en el microscopio Zig.
 
