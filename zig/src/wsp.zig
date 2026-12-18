@@ -278,6 +278,12 @@ pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bun
     return bundle;
 }
 
+/// Load a bundle from any supported path (GGUF by suffix, otherwise JSON/WSP).
+pub fn loadAny(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bundle {
+    if (std.mem.endsWith(u8, path, ".gguf")) return loadGGUF(io, allocator, path);
+    return loadBundle(io, allocator, path);
+}
+
 /// Load the WSP JSON bundle format used by tools/examples.
 pub fn loadBundle(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bundle {
     const data = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(512 * 1024 * 1024));

@@ -253,6 +253,11 @@ máxima sensibilidad por iteración de potencias. Verificado en tiny_llama
 puntuación y registro JSON. Paridad con el runner Python verificada
 (4/4 tareas, 7/7 checks).
 
+MCP en Zig (`mcp.zig`): servidor stdio JSON-RPC con `initialize`, `tools/list`,
+`tools/call` y `ping`, allowlist de rutas (`--allow-root`, `--allow-any`) y
+herramientas `fingerprint_model`, `list_tensors`, `probe`, `diff_weights`,
+`audit_against` y `bench_run`. Arena por petición para sesiones largas.
+
 Limitaciones restantes: no hay
 `serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
 debe ser `hidden / n_head`; los tipos IQ/TQ no están soportados.

@@ -7,6 +7,7 @@ const transformer = @import("transformer.zig");
 const tokenizer_mod = @import("tokenizer.zig");
 const ab_page = @import("ab_page.zig");
 const bench_mod = @import("bench.zig");
+const mcp_mod = @import("mcp.zig");
 
 fn writeOut(io: std.Io, text: []const u8) !void {
     std.Io.File.stdout().writeStreamingAll(io, text) catch |err| switch (err) {
@@ -298,6 +299,7 @@ fn commandUsage(cmd: []const u8) ?[]const u8 {
         .{ "jspace", "wspz jspace FILE INPUT|--text TEXT [--suggest N] [--dim N] [--max-passes N]" },
         .{ "microscope", "wspz microscope FILE INPUT [--compare OTHER] --out PAGE [--template FILE]" },
         .{ "bench", "wspz bench [--tasks SUITE.json] [--reveal-hidden] [--json]" },
+        .{ "mcp", "wspz mcp --allow-root DIR [--allow-root DIR]... [--allow-any]" },
     };
     for (entries) |entry| {
         if (std.mem.eql(u8, cmd, entry[0])) return entry[1];
@@ -306,8 +308,7 @@ fn commandUsage(cmd: []const u8) ?[]const u8 {
 }
 
 fn loadAny(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !wsp.Bundle {
-    if (std.mem.endsWith(u8, path, ".gguf")) return wsp.loadGGUF(io, allocator, path);
-    return wsp.loadBundle(io, allocator, path);
+    return wsp.loadAny(io, allocator, path);
 }
 
 fn decodeTokens(allocator: std.mem.Allocator, bundle: *wsp.Bundle, tokens: []const usize) ![]u8 {
@@ -384,7 +385,8 @@ pub fn main(init: std.process.Init) !void {
                 "  edit FILE --op scale|prune|rank1|project_out|merge|graft --tensor NAME --out OUT\n" ++
                 "           (merge/graft use --other FILE [--alpha F|--tensors NAMES])\n" ++
                 "  microscope FILE INPUT --out page.html\n" ++
-                "  bench [--tasks SUITE.json] [--reveal-hidden] [--json]\n",
+                "  bench [--tasks SUITE.json] [--reveal-hidden] [--json]\n" ++
+                "  mcp --allow-root DIR   (stdio JSON-RPC MCP server)\n",
         );
         return;
     }
@@ -1074,6 +1076,19 @@ pub fn main(init: std.process.Init) !void {
             const line = try std.fmt.allocPrint(allocator, "wrote {s}\n", .{out_path});
             try writeOut(io, line);
         }
+        return;
+    }
+
+    if (std.mem.eql(u8, cmd, "mcp")) {
+        var roots = std.ArrayList([]const u8).empty;
+        defer roots.deinit(allocator);
+        for (args, 0..) |arg, i| {
+            if (std.mem.eql(u8, arg, "--allow-root") and i + 1 < args.len) {
+                try roots.append(allocator, args[i + 1]);
+            }
+        }
+        var server = try mcp_mod.Server.init(allocator, io, roots.items, hasFlag(args, "--allow-any"));
+        try server.serve();
         return;
     }
 

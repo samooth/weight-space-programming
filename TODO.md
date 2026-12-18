@@ -29,7 +29,7 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 
 - [ ] Tipos IQ/TQ (portar tablas con atribución).
 - [x] `jspace` para transformer (Jacobiano respecto a embeddings, `--dim` acotado).
-- [ ] `serve` / MCP en Zig (`bench` ya portado).
+- [ ] `serve` en Zig (`bench` y MCP ya portados).
 - [ ] Batching / varias secuencias.
 - [ ] MoE y arquitecturas híbridas (Qwen3.5, DeepSeek).
 - [ ] Búsqueda de dirección para edits (jspace → medir con bench).
