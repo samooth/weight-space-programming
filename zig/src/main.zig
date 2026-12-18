@@ -6,6 +6,7 @@ const hooks_mod = @import("hooks.zig");
 const transformer = @import("transformer.zig");
 const tokenizer_mod = @import("tokenizer.zig");
 const ab_page = @import("ab_page.zig");
+const bench_mod = @import("bench.zig");
 
 fn writeOut(io: std.Io, text: []const u8) !void {
     std.Io.File.stdout().writeStreamingAll(io, text) catch |err| switch (err) {
@@ -296,6 +297,7 @@ fn commandUsage(cmd: []const u8) ?[]const u8 {
         .{ "edit", "wspz edit FILE --op OP --tensor NAME --out OUT [--other FILE] [--alpha F|--tensors NAMES] [--quant f32|q8_0|q4_k]" },
         .{ "jspace", "wspz jspace FILE INPUT|--text TEXT [--suggest N] [--dim N] [--max-passes N]" },
         .{ "microscope", "wspz microscope FILE INPUT [--compare OTHER] --out PAGE [--template FILE]" },
+        .{ "bench", "wspz bench [--tasks SUITE.json] [--reveal-hidden] [--json]" },
     };
     for (entries) |entry| {
         if (std.mem.eql(u8, cmd, entry[0])) return entry[1];
@@ -323,10 +325,7 @@ fn runProbeHooks(
     max_passes: ?usize,
     hooks: hooks_mod.WspHooks,
 ) !probe_mod.ProbeResult {
-    if (transformer.isTransformer(bundle)) {
-        return transformer.probeTransformer(allocator, bundle, input, top_k, max_passes, hooks);
-    }
-    return probe_mod.probeWithHooks(allocator, bundle, input, .relu, top_k, null, max_passes, hooks);
+    return transformer.run(allocator, bundle, input, top_k, max_passes, hooks);
 }
 
 fn runProbe(
@@ -384,7 +383,8 @@ pub fn main(init: std.process.Init) !void {
                 "  jspace FILE INPUT\n" ++
                 "  edit FILE --op scale|prune|rank1|project_out|merge|graft --tensor NAME --out OUT\n" ++
                 "           (merge/graft use --other FILE [--alpha F|--tensors NAMES])\n" ++
-                "  microscope FILE INPUT --out page.html\n",
+                "  microscope FILE INPUT --out page.html\n" ++
+                "  bench [--tasks SUITE.json] [--reveal-hidden] [--json]\n",
         );
         return;
     }
@@ -1074,6 +1074,30 @@ pub fn main(init: std.process.Init) !void {
             const line = try std.fmt.allocPrint(allocator, "wrote {s}\n", .{out_path});
             try writeOut(io, line);
         }
+        return;
+    }
+
+    if (std.mem.eql(u8, cmd, "bench")) {
+        var tasks: []bench_mod.Task = undefined;
+        if (flagValue(args, "--tasks")) |task_path| {
+            const data = try std.Io.Dir.cwd().readFileAlloc(io, task_path, allocator, .limited(64 * 1024 * 1024));
+            var parsed = try std.json.parseFromSlice(std.json.Value, allocator, data, .{});
+            defer parsed.deinit();
+            const root_dir = std.fs.path.dirname(task_path);
+            tasks = try bench_mod.parseTasks(allocator, io, parsed.value, root_dir);
+        } else {
+            tasks = try bench_mod.builtinTasks(allocator, io);
+        }
+        const report = try bench_mod.runSuite(allocator, io, tasks, hasFlag(args, "--reveal-hidden"));
+        if (hasFlag(args, "--json")) {
+            const text = try bench_mod.renderJson(allocator, report);
+            try writeOut(io, text);
+            try writeOut(io, "\n");
+        } else {
+            const text = try bench_mod.renderText(allocator, report);
+            try writeOut(io, text);
+        }
+        if (report.errors > 0) std.process.exit(1);
         return;
     }
 

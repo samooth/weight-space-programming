@@ -392,6 +392,19 @@ pub fn forwardLogitsPerturbed(
     return logits;
 }
 
+/// Dispatch a probe to the transformer or MLP adapter.
+pub fn run(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    input: []const f32,
+    top_k: usize,
+    max_passes: ?usize,
+    hooks: hooks_mod.WspHooks,
+) !probe.ProbeResult {
+    if (isTransformer(bundle)) return probeTransformer(allocator, bundle, input, top_k, max_passes, hooks);
+    return probe.probeWithHooks(allocator, bundle, input, .relu, top_k, null, max_passes, hooks);
+}
+
 pub fn probeTransformer(
     allocator: std.mem.Allocator,
     bundle: *wsp.Bundle,

@@ -249,6 +249,10 @@ las coordenadas exploradas (por defecto 64; `passes = 1 + 2*N`) y direcciones de
 máxima sensibilidad por iteración de potencias. Verificado en tiny_llama
 (shape [8,8], 17 pasadas) y en SmolLM2.
 
+`bench` portado a Zig (`bench.zig`): suites JSON (diff/probe), checks ocultos,
+puntuación y registro JSON. Paridad con el runner Python verificada
+(4/4 tareas, 7/7 checks).
+
 Limitaciones restantes: no hay
 `serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
 debe ser `hidden / n_head`; los tipos IQ/TQ no están soportados.

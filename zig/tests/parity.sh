@@ -218,6 +218,25 @@ else
   echo "skip: $REAL_TOK not found"
 fi
 
+echo "== bench: Zig vs Python scripted suite =="
+(cd "$ROOT/tools" && PYTHONPATH="$ROOT/tools" "$PY" -m wsp bench --json > /tmp/opencode/parity_bench_py.json)
+(cd "$ROOT/tools" && "$WSPZ" bench --json > /tmp/opencode/parity_bench_zig.json)
+"$PY" - <<'PY'
+import json
+py = json.load(open('/tmp/opencode/parity_bench_py.json'))
+zg = json.load(open('/tmp/opencode/parity_bench_zig.json'))
+keys = ('tasks', 'passed', 'failed', 'errors', 'checks', 'checks_passed')
+for k in keys:
+    assert py['summary'][k] == zg['summary'][k], (k, py['summary'][k], zg['summary'][k])
+assert len(py['trials']) == len(zg['trials'])
+for a, b in zip(py['trials'], zg['trials']):
+    assert a['task_id'] == b['task_id']
+    assert a['status'] == b['status'], (a['task_id'], a['status'], b['status'])
+    assert [c['name'] for c in a['checks']] == [c['name'] for c in b['checks']]
+    assert [c['passed'] for c in a['checks']] == [c['passed'] for c in b['checks']]
+print(f"bench parity OK ({zg['summary']['passed']}/{zg['summary']['tasks']} tasks, {zg['summary']['checks_passed']}/{zg['summary']['checks']} checks)")
+PY
+
 echo "== Z5: jspace transformer (embedding Jacobian) =="
 (cd "$ROOT" && "$WSPZ" jspace tools/examples/tiny_llama.json "1,2,3" --dim 8 --suggest 2 > /tmp/opencode/parity_jspace_tf.txt)
 grep -q 'jspace(transformer) shape=\[8,8\] passes=17 directions=2' /tmp/opencode/parity_jspace_tf.txt
