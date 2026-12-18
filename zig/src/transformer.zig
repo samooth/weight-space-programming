@@ -30,6 +30,7 @@ pub const Config = struct {
     n_ctx: usize,
     vocab: usize,
     n_ff: usize,
+    head_dim: usize,
     rope_theta: f32 = 10000.0,
     rms_eps: f32 = 1e-6,
 };
@@ -61,9 +62,12 @@ pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
     if (n_layer == 0) return error.NotTransformer;
 
     const heads = bundle.metaInt("n_head") orelse 1;
-    if (heads == 0 or d % heads != 0) return error.InvalidHeadCount;
+    if (heads == 0) return error.InvalidHeadCount;
     const heads_kv = bundle.metaInt("n_head_kv") orelse heads;
     if (heads_kv == 0 or heads % heads_kv != 0) return error.InvalidHeadCount;
+    // Models like Gemma have head_dim != hidden / n_head.
+    const head_dim = bundle.metaInt("head_dim") orelse (d / heads);
+    if (head_dim == 0) return error.InvalidHeadCount;
     const ctx = bundle.metaInt("n_ctx") orelse 1024;
     const ff = if (pick(bundle, "blocks.0.mlp.fc.weight", "blk.0.ffn_up.weight")) |fc|
         (if (fc.shape.len == 2) fc.shape[0] else 0)
@@ -81,6 +85,7 @@ pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
         .n_ctx = ctx,
         .vocab = vocab,
         .n_ff = ff,
+        .head_dim = head_dim,
         .rope_theta = rope_theta,
         .rms_eps = rms_eps,
     };
@@ -222,12 +227,12 @@ pub fn forwardLogits(
         }
     }
 
-    const hd = d / config.n_head;
+    const hd = config.head_dim;
     const q_dim = config.n_head * hd;
     const kv_dim = config.n_head_kv * hd;
     const scale = 1.0 / @sqrt(@as(f32, @floatFromInt(hd)));
     const qkv = try a.alloc(f32, q_dim + 2 * kv_dim);
-    const attn_out = try a.alloc(f32, q_dim);
+    const attn_out = try a.alloc(f32, d);
     const concat = try a.alloc(f32, q_dim);
     const normed = try a.alloc(f32, d);
     const mlp_hidden = try a.alloc(f32, config.n_ff);
@@ -618,7 +623,7 @@ pub fn forwardIncremental(
     if (cache.len + tokens.len > cache.max_positions) return error.ContextLengthExceeded;
     try cache.ensure(cache.len + tokens.len);
     const d = config.n_embd;
-    const hd = d / config.n_head;
+    const hd = config.head_dim;
     const q_dim = config.n_head * hd;
     const kv_dim = config.n_head_kv * hd;
     const scale = 1.0 / @sqrt(@as(f32, @floatFromInt(hd)));
@@ -635,7 +640,7 @@ pub fn forwardIncremental(
     const normed = try a.alloc(f32, d);
     const qkv = try a.alloc(f32, q_dim + 2 * kv_dim);
     const concat = try a.alloc(f32, q_dim);
-    const attn_out = try a.alloc(f32, q_dim);
+    const attn_out = try a.alloc(f32, d);
     const residual = try a.alloc(f32, d);
     const mlp_hidden = try a.alloc(f32, config.n_ff);
     const gate_buf = try a.alloc(f32, config.n_ff);
@@ -947,6 +952,7 @@ test "paged KV cache allocates on demand, truncates and releases" {
         .n_ctx = 1024,
         .vocab = 16,
         .n_ff = 16,
+        .head_dim = 4,
     };
     var cache = try KvCache.init(allocator, config, 1024);
     defer cache.deinit();
@@ -978,6 +984,7 @@ test "q8_0 KV cache halves memory and roundtrips values" {
         .n_ctx = 256,
         .vocab = 16,
         .n_ff = 16,
+        .head_dim = 4,
     };
     var f32_cache = try KvCache.init(allocator, config, 256);
     defer f32_cache.deinit();

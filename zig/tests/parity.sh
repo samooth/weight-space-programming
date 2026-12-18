@@ -147,6 +147,19 @@ else
   echo "llama fixture missing; run tools/cases/zig_tiny_llama.py"
 fi
 
+echo "== Z4: head_dim != hidden / n_head (tiny Llama from transformers) =="
+(cd "$ROOT" && "$WSPZ" probe tools/examples/tiny_head_dim.json "1,2,3" --json > /tmp/opencode/parity_hd.json)
+"$PY" - <<'PY'
+import json
+import numpy as np
+got = json.load(open('/tmp/opencode/parity_hd.json'))
+exp = json.load(open('/ai/repos/2026/Weight-Space-Programming/tools/artifacts/tiny_head_dim_expected.json'))
+worst = float(np.max(np.abs(np.array(got['logits']) - np.array(exp['logits']))))
+assert got['predicted'] == exp['predicted'], (got['predicted'], exp['predicted'])
+assert worst < 2e-5, worst
+print(f'head_dim parity OK (max logit diff {worst:.2e})')
+PY
+
 echo "== Z4: real-model parity (SmolLM2-135M F16 GGUF) =="
 REAL_MODEL=/jardin/models/SmolLM2-135M-Instruct-F16.gguf
 if [ -f "$REAL_MODEL" ]; then

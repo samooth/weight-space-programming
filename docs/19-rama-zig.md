@@ -232,6 +232,12 @@ liberación, y almacenamiento K/V opcional en Q8_0 (`--kv-quant q8_0`).
 Verificado que reduce a la mitad la memoria por bloque y que la generación
 greedy coincide con el cache F32.
 
+`head_dim` puede diferir de `hidden / n_head` (se lee de `*.attention.key_length`
+o de la metadata `head_dim`), validado contra un Llama diminuto de
+`transformers` con `head_dim=2`, `n_head=2`, `n_head_kv=1` y `hidden=8`
+(diferencia máxima 1,95e-6). Otros detalles de Gemma (escalado de embeddings,
+GeGLU, ventana deslizante) siguen pendientes.
+
 Limitaciones restantes: no hay
 `serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
 debe ser `hidden / n_head`; los tipos IQ/TQ no están soportados.

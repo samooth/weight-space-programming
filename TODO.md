@@ -22,7 +22,7 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 - [x] Writer GGUF cuantizado Q8_0 y Q4_K (`--quant`).
 - [x] KV cache eficiente (bloques paged, K/V Q8_0 opcionales, truncado/liberación).
 - [x] Muestreo completo (top-p, min-p, repetition penalty).
-- [ ] `head_dim` arbitrario (Gemma).
+- [x] `head_dim` arbitrario (validado con un Llama de HF).
 - [ ] Activaciones y logit lens en el microscopio Zig.
 
 ## P2 — compatibilidad y ecosistema
