@@ -8,6 +8,7 @@ const tokenizer_mod = @import("tokenizer.zig");
 const ab_page = @import("ab_page.zig");
 const bench_mod = @import("bench.zig");
 const mcp_mod = @import("mcp.zig");
+const serve_mod = @import("serve.zig");
 
 fn writeOut(io: std.Io, text: []const u8) !void {
     std.Io.File.stdout().writeStreamingAll(io, text) catch |err| switch (err) {
@@ -300,6 +301,7 @@ fn commandUsage(cmd: []const u8) ?[]const u8 {
         .{ "microscope", "wspz microscope FILE INPUT [--compare OTHER] --out PAGE [--template FILE]" },
         .{ "bench", "wspz bench [--tasks SUITE.json] [--reveal-hidden] [--json]" },
         .{ "mcp", "wspz mcp --allow-root DIR [--allow-root DIR]... [--allow-any]" },
+        .{ "serve", "wspz serve --allow-root DIR [--output-root DIR] [--host H] [--port P] [--csrf-token T]" },
     };
     for (entries) |entry| {
         if (std.mem.eql(u8, cmd, entry[0])) return entry[1];
@@ -386,7 +388,8 @@ pub fn main(init: std.process.Init) !void {
                 "           (merge/graft use --other FILE [--alpha F|--tensors NAMES])\n" ++
                 "  microscope FILE INPUT --out page.html\n" ++
                 "  bench [--tasks SUITE.json] [--reveal-hidden] [--json]\n" ++
-                "  mcp --allow-root DIR   (stdio JSON-RPC MCP server)\n",
+                "  mcp --allow-root DIR   (stdio JSON-RPC MCP server)\n" ++
+                "  serve --allow-root DIR [--port P]  (localhost HTTP workbench)\n",
         );
         return;
     }
@@ -1076,6 +1079,39 @@ pub fn main(init: std.process.Init) !void {
             const line = try std.fmt.allocPrint(allocator, "wrote {s}\n", .{out_path});
             try writeOut(io, line);
         }
+        return;
+    }
+
+    if (std.mem.eql(u8, cmd, "serve")) {
+        var roots = std.ArrayList([]const u8).empty;
+        defer roots.deinit(allocator);
+        for (args, 0..) |arg, i| {
+            if (std.mem.eql(u8, arg, "--allow-root") and i + 1 < args.len) {
+                try roots.append(allocator, args[i + 1]);
+            }
+        }
+        if (roots.items.len == 0) {
+            try writeErr(io, "serve requires at least one --allow-root\n");
+            std.process.exit(2);
+        }
+        const host = flagValue(args, "--host") orelse "127.0.0.1";
+        const port = if (flagValue(args, "--port")) |v| try std.fmt.parseInt(u16, v, 10) else 7860;
+        const output_root = flagValue(args, "--output-root") orelse roots.items[0];
+        const csrf_token = if (flagValue(args, "--csrf-token")) |v|
+            v
+        else blk: {
+            var token_bytes: [16]u8 = undefined;
+            io.random(&token_bytes);
+            const hex = std.fmt.bytesToHex(token_bytes, .lower);
+            break :blk try std.fmt.allocPrint(allocator, "{s}", .{&hex});
+        };
+        try serve_mod.run(io, allocator, .{
+            .roots = roots.items,
+            .host = host,
+            .port = port,
+            .output_root = output_root,
+            .csrf_token = csrf_token,
+        });
         return;
     }
 

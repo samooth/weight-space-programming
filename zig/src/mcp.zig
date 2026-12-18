@@ -8,6 +8,7 @@ const std = @import("std");
 const wsp = @import("wsp.zig");
 const transformer = @import("transformer.zig");
 const bench_mod = @import("bench.zig");
+const safe_path = @import("safe_path.zig");
 const tokenizer_mod = @import("tokenizer.zig");
 
 pub const VERSION = "0.1.0";
@@ -82,8 +83,7 @@ pub const Server = struct {
 
     pub fn init(allocator: std.mem.Allocator, io: std.Io, roots: []const []const u8, allow_any: bool) !Server {
         if (roots.len == 0 and !allow_any) return error.AllowRootRequired;
-        const resolved = try allocator.alloc([]const u8, roots.len);
-        for (roots, 0..) |root, i| resolved[i] = try std.fs.path.resolveAlloc(allocator, &.{root});
+        const resolved = try safe_path.resolveRoots(allocator, roots);
         return .{ .allocator = allocator, .io = io, .roots = resolved };
     }
 
@@ -93,20 +93,7 @@ pub const Server = struct {
     }
 
     fn checkPath(self: *Server, path: []const u8) ![]const u8 {
-        const cwd = try std.process.currentPathAlloc(self.io, self.allocator);
-        defer self.allocator.free(cwd);
-        const resolved = try std.fs.path.resolveAlloc(self.allocator, &.{ cwd, path });
-        defer self.allocator.free(resolved);
-        if (self.roots.len == 0) return path;
-        for (self.roots) |root| {
-            if (std.mem.eql(u8, resolved, root)) return path;
-            if (std.mem.startsWith(u8, resolved, root) and
-                resolved.len > root.len and resolved[root.len] == std.fs.path.sep)
-            {
-                return path;
-            }
-        }
-        return error.PathNotAllowed;
+        return safe_path.check(self.allocator, self.io, self.roots, path);
     }
 
     fn stringArg(arguments: std.json.ObjectMap, name: []const u8) ![]const u8 {

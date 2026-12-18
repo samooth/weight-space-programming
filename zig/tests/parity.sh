@@ -244,7 +244,7 @@ grep -q '  2: singular=' /tmp/opencode/parity_jspace_tf.txt
 echo "jspace transformer OK"
 
 echo "== Z5: jspace top-k =="
-cd "$ROOT" && "$WSPZ" jspace tools/examples/tiny_mlp.json "1,2,3" --suggest 2 > /tmp/opencode/parity_jspace.txt
+(cd "$ROOT" && "$WSPZ" jspace tools/examples/tiny_mlp.json "1,2,3" --suggest 2 > /tmp/opencode/parity_jspace.txt)
 grep -q 'directions=2' /tmp/opencode/parity_jspace.txt
 grep -q ' 2: singular=' /tmp/opencode/parity_jspace.txt
 echo "jspace top-k OK"
@@ -299,5 +299,8 @@ assert abs(a['behavior']['margin'] - b['behavior']['margin']) < 1e-6
 assert a['budget_used']['passes'] == b['budget_used']['passes']
 print('html identity OK')
 PY
+
+echo "== serve smoke =="
+bash tests/serve_smoke.sh
 
 echo "ALL PARITY CHECKS PASSED"

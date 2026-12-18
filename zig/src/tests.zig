@@ -10,6 +10,7 @@ test {
     _ = @import("quantize.zig");
     _ = @import("bench.zig");
     _ = @import("mcp.zig");
+    _ = @import("serve.zig");
     _ = @import("hooks.zig");
     _ = @import("transformer.zig");
 }

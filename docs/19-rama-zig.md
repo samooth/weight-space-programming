@@ -258,6 +258,15 @@ MCP en Zig (`mcp.zig`): servidor stdio JSON-RPC con `initialize`, `tools/list`,
 herramientas `fingerprint_model`, `list_tensors`, `probe`, `diff_weights`,
 `audit_against` y `bench_run`. Arena por petición para sesiones largas.
 
+`serve` en Zig (`serve.zig`, stdlib): HTTP localhost con `/api/health`,
+`/api/csrf`, `/api/models`, `/api/tensor`, `/api/probe`, `/api/compare/stream`
+(SSE) y `/files`; allowlist de rutas, límite de body, token CSRF obligatorio en
+POST y arena por petición. Smoke test en `zig/tests/serve_smoke.sh`.
+
+Se evaluó `httpx.zig` (fork del usuario) para `serve`, pero su dependencia
+transitiva `treesitter` no compila en Zig 0.17 (`b.args` eliminado), así que se
+usó la stdlib y el core sigue sin dependencias.
+
 Limitaciones restantes: no hay
 `serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
 debe ser `hidden / n_head`; los tipos IQ/TQ no están soportados.
