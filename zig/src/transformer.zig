@@ -91,7 +91,7 @@ pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
     };
 }
 
-fn layerNorm(values: []f32, weight: []const f32, bias: ?[]const f32, out: []f32) void {
+fn layerNorm(values: []const f32, weight: []const f32, bias: ?[]const f32, out: []f32) void {
     const eps: f32 = 1e-5;
     var sum: f32 = 0;
     for (values) |v| sum += v;
@@ -116,14 +116,14 @@ fn erf(x_in: f32) f32 {
     return @floatCast(sign * y);
 }
 
-fn rmsNorm(values: []f32, weight: []const f32, out: []f32, eps: f32) void {
+fn rmsNorm(values: []const f32, weight: []const f32, out: []f32, eps: f32) void {
     var sum_sq: f32 = 0;
     for (values) |v| sum_sq += v * v;
     const inv = 1.0 / @sqrt(sum_sq / @as(f32, @floatFromInt(values.len)) + eps);
     for (values, 0..) |v, i| out[i] = v * inv * weight[i];
 }
 
-fn norm(values: []f32, weight: []const f32, bias: ?[]const f32, out: []f32, rms_eps: f32) void {
+fn norm(values: []const f32, weight: []const f32, bias: ?[]const f32, out: []f32, rms_eps: f32) void {
     if (bias) |b| layerNorm(values, weight, b, out) else rmsNorm(values, weight, out, rms_eps);
 }
 
@@ -1006,4 +1006,79 @@ test "q8_0 KV cache halves memory and roundtrips values" {
     for (v, q8_cache.vAt(0, 5)) |original, restored| {
         try std.testing.expectApproxEqAbs(original, restored, 0.01);
     }
+}
+
+/// One entry of a logit-lens readout.
+pub const LensTop = struct { index: usize, logit: f32 };
+
+/// Project a hidden state through the final norm and the output head.
+/// Returns the top-k token indices by logit.
+pub fn logitLens(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    config: Config,
+    hidden: []const f32,
+    top_k: usize,
+) ![]LensTop {
+    const d = config.n_embd;
+    if (hidden.len != d) return error.InvalidTensorShape;
+    const norm_w = lookup2(bundle, "ln_f.weight", "output_norm.weight", .{}) orelse return error.MissingTensor;
+    const norm_b = lookup2(bundle, "ln_f.bias", "output_norm.bias", .{});
+    const head = lookup2(bundle, "head.weight", "output.weight", .{}) orelse
+        lookup2(bundle, "tok_emb.weight", "token_embd.weight", .{}) orelse return error.MissingTensor;
+
+    const normed = try allocator.alloc(f32, d);
+    defer allocator.free(normed);
+    norm(hidden, norm_w.values, if (norm_b) |b| b.values else null, normed, config.rms_eps);
+
+    const vocab = head.shape[0];
+    const logits = try allocator.alloc(f32, vocab);
+    defer allocator.free(logits);
+    for (0..vocab) |o| {
+        var sum: f32 = 0;
+        for (0..d) |i| sum += head.values[o * d + i] * normed[i];
+        logits[o] = sum;
+    }
+
+    const order = try allocator.alloc(usize, vocab);
+    defer allocator.free(order);
+    for (order, 0..) |*v, i| v.* = i;
+    std.mem.sort(usize, order, logits, lessLogitIndex);
+
+    const k = @min(top_k, vocab);
+    const out = try allocator.alloc(LensTop, k);
+    for (0..k) |i| out[i] = .{ .index = order[i], .logit = logits[order[i]] };
+    return out;
+}
+
+test "logit lens projects a hidden state through the head" {
+    const allocator = std.testing.allocator;
+    var bundle = wsp.Bundle.init(allocator, "lens");
+    defer bundle.deinit();
+    try bundle.tensors.append(allocator, .{
+        .name = try allocator.dupe(u8, "tok_emb.weight"),
+        .shape = try allocator.dupe(usize, &[_]usize{ 4, 2 }),
+        .dtype = try allocator.dupe(u8, "float32"),
+        .values = try allocator.dupe(f32, &[_]f32{ 1, 0, 0, 1, 1, 1, 0.5, 0.5 }),
+    });
+    try bundle.tensors.append(allocator, .{
+        .name = try allocator.dupe(u8, "ln_f.weight"),
+        .shape = try allocator.dupe(usize, &[_]usize{2}),
+        .dtype = try allocator.dupe(u8, "float32"),
+        .values = try allocator.dupe(f32, &[_]f32{ 1, 1 }),
+    });
+    const config = Config{
+        .n_layer = 1,
+        .n_head = 1,
+        .n_head_kv = 1,
+        .n_embd = 2,
+        .n_ctx = 8,
+        .vocab = 4,
+        .n_ff = 4,
+        .head_dim = 2,
+    };
+    const top = try logitLens(allocator, &bundle, config, &[_]f32{ 2, 1 }, 2);
+    defer allocator.free(top);
+    try std.testing.expectEqual(@as(usize, 2), top[0].index); // [2,1,3,1.5]
+    try std.testing.expectEqual(@as(usize, 0), top[1].index);
 }

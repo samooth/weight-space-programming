@@ -62,15 +62,22 @@ const AttentionMap = struct {
     values: []f32,
 };
 
-const AttentionCapture = struct {
-    allocator: std.mem.Allocator,
-    maps: std.ArrayList(AttentionMap) = .empty,
-    enabled: bool = false,
+const HiddenState = struct {
+    layer: usize,
+    values: []f32,
+};
 
-    fn callback(ctx: *anyopaque, event: hooks_mod.AttentionEvent) void {
-        const self: *AttentionCapture = @ptrCast(@alignCast(ctx));
+const CaptureState = struct {
+    allocator: std.mem.Allocator,
+    attention_maps: std.ArrayList(AttentionMap) = .empty,
+    hidden_states: std.ArrayList(HiddenState) = .empty,
+    want_attention: bool = false,
+    want_hidden: bool = false,
+
+    fn onAttention(ctx: *anyopaque, event: hooks_mod.AttentionEvent) void {
+        const self: *CaptureState = @ptrCast(@alignCast(ctx));
         const values = self.allocator.dupe(f32, event.values) catch return;
-        self.maps.append(self.allocator, .{
+        self.attention_maps.append(self.allocator, .{
             .layer = event.layer_index,
             .head = event.head,
             .rows = event.rows,
@@ -79,13 +86,133 @@ const AttentionCapture = struct {
         }) catch {};
     }
 
-    fn hooks(self: *AttentionCapture) hooks_mod.WspHooks {
-        return if (self.enabled)
-            .{ .ctx = self, .on_attention = callback }
-        else
-            .{};
+    fn onHidden(ctx: *anyopaque, event: hooks_mod.HiddenEvent) void {
+        const self: *CaptureState = @ptrCast(@alignCast(ctx));
+        const values = self.allocator.dupe(f32, event.values) catch return;
+        self.hidden_states.append(self.allocator, .{
+            .layer = event.layer_index,
+            .values = values,
+        }) catch {};
+    }
+
+    fn hooks(self: *CaptureState) hooks_mod.WspHooks {
+        var result = hooks_mod.WspHooks{ .ctx = self };
+        if (self.want_attention) result.on_attention = onAttention;
+        if (self.want_hidden) result.on_hidden = onHidden;
+        return result;
     }
 };
+
+fn jsonEscape(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    for (text) |ch| switch (ch) {
+        '"' => try out.appendSlice(allocator, "\\\""),
+        '\\' => try out.appendSlice(allocator, "\\\\"),
+        '\n' => try out.appendSlice(allocator, "\\n"),
+        '\r' => try out.appendSlice(allocator, "\\r"),
+        '\t' => try out.appendSlice(allocator, "\\t"),
+        else => if (ch < 0x20) {
+            try appendFmt(allocator, &out, "\\u{x:0>4}", .{ch});
+        } else try out.append(allocator, ch),
+    };
+    return out.toOwnedSlice(allocator);
+}
+
+fn activationsJson(allocator: std.mem.Allocator, states: []const HiddenState, max_values: usize) ![]u8 {
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.append(allocator, '[');
+    for (states, 0..) |state, si| {
+        if (si > 0) try out.append(allocator, ',');
+        const total = state.values.len;
+        const shown = @min(total, max_values);
+        try appendFmt(allocator, &out, "{{\"layer\":{d},\"name\":\"layer{d}\",\"pre_activation\":{{\"shape\":[{d}],\"values\":[", .{ state.layer, state.layer, total });
+        for (0..shown) |i| {
+            if (i > 0) try out.append(allocator, ',');
+            const index = if (total > shown) i * total / shown else i;
+            try appendFmt(allocator, &out, "{d}", .{state.values[index]});
+        }
+        try appendFmt(allocator, &out, "],\"sampled\":{s},\"total\":{d}}},\"post_activation\":{{\"shape\":[{d}],\"values\":[", .{ if (total > shown) "true" else "false", total, total });
+        for (0..shown) |i| {
+            if (i > 0) try out.append(allocator, ',');
+            const index = if (total > shown) i * total / shown else i;
+            try appendFmt(allocator, &out, "{d}", .{state.values[index]});
+        }
+        try out.appendSlice(allocator, "],\"sampled\":false}");
+        var norm: f64 = 0;
+        var mean: f64 = 0;
+        for (state.values) |v| {
+            norm += @as(f64, v) * @as(f64, v);
+            mean += v;
+        }
+        mean /= @as(f64, @floatFromInt(@max(total, 1)));
+        try appendFmt(allocator, &out, ",\"summary\":{{\"norm\":{d},\"mean\":{d},\"total\":{d}}}}}", .{ @sqrt(norm), mean, total });
+    }
+    try out.append(allocator, ']');
+    return out.toOwnedSlice(allocator);
+}
+
+fn logitLensJson(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    config: transformer.Config,
+    states: []const HiddenState,
+    top_k: usize,
+) ![]u8 {
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    try out.append(allocator, '[');
+    var first = true;
+    for (states) |state| {
+        const top = transformer.logitLens(allocator, bundle, config, state.values, top_k) catch continue;
+        if (!first) try out.append(allocator, ',');
+        first = false;
+        try appendFmt(allocator, &out, "{{\"layer\":{d},\"top_k\":[", .{state.layer});
+        for (top, 0..) |item, i| {
+            if (i > 0) try out.append(allocator, ',');
+            const raw_label = if (bundle.tokenizer_tokens) |tokens|
+                (if (item.index < tokens.len) tokens[item.index] else "")
+            else
+                "";
+            const label = tokenizer_mod.displayToken(allocator, raw_label) catch raw_label;
+            const escaped = try jsonEscape(allocator, label);
+            defer allocator.free(escaped);
+            try appendFmt(allocator, &out, "{{\"index\":{d},\"label\":\"{s}\",\"logit\":{d}}}", .{ item.index, escaped, item.logit });
+        }
+        try out.appendSlice(allocator, "]}");
+    }
+    try out.append(allocator, ']');
+    return out.toOwnedSlice(allocator);
+}
+
+fn extrasJson(
+    allocator: std.mem.Allocator,
+    bundle: *wsp.Bundle,
+    capture: *CaptureState,
+    want_activations: bool,
+    want_logit_lens: bool,
+    top_k: usize,
+    max_values: usize,
+) !?[]u8 {
+    if (!want_activations and !want_logit_lens) return null;
+    var out = std.ArrayList(u8).empty;
+    errdefer out.deinit(allocator);
+    if (want_activations) {
+        const json = try activationsJson(allocator, capture.hidden_states.items, max_values);
+        try out.appendSlice(allocator, ",\"activations\":");
+        try out.appendSlice(allocator, json);
+    }
+    if (want_logit_lens and transformer.isTransformer(bundle)) {
+        const config: ?transformer.Config = transformer.inferConfig(allocator, bundle) catch null;
+        if (config) |cfg| {
+            const json = try logitLensJson(allocator, bundle, cfg, capture.hidden_states.items, top_k);
+            try out.appendSlice(allocator, ",\"logit_lens\":");
+            try out.appendSlice(allocator, json);
+        }
+    }
+    return try out.toOwnedSlice(allocator);
+}
 
 fn attentionJson(allocator: std.mem.Allocator, maps: []const AttentionMap) ![]u8 {
     var out = std.ArrayList(u8).empty;
@@ -127,6 +254,7 @@ fn appendMicroscopeView(
     side: []const u8,
     pair: usize,
     attention_json: ?[]const u8,
+    extra_json: ?[]const u8,
 ) !void {
     try appendFmt(allocator, list, "{{\"id\":\"view-{d}\",\"label\":\"{s}\",\"pair\":{d},\"side\":\"{s}\",\"input\":{{\"kind\":\"vector\",\"values\":[", .{ pair, side, pair, side });
     for (input, 0..) |v, i| {
@@ -149,6 +277,7 @@ fn appendMicroscopeView(
         try list.appendSlice(allocator, ",\"attention\":");
         try list.appendSlice(allocator, att);
     }
+    if (extra_json) |extra| try list.appendSlice(allocator, extra);
     try list.appendSlice(allocator, "}}");
 }
 
@@ -453,6 +582,9 @@ pub fn main(init: std.process.Init) !void {
 
         const capture = flagValue(args, "--capture") orelse "behavior,logits";
         const want_attention = std.mem.indexOf(u8, capture, "attention") != null;
+        const want_activations = std.mem.indexOf(u8, capture, "activations") != null;
+        const want_logit_lens = std.mem.indexOf(u8, capture, "logit_lens") != null;
+        const max_values = if (flagValue(args, "--max-capture-elements")) |v| try std.fmt.parseInt(usize, v, 10) else 200_000;
 
         const input = try parseVector(allocator, input_text);
         var bundle = try loadAny(io, allocator, path);
@@ -463,21 +595,32 @@ pub fn main(init: std.process.Init) !void {
             const cfg = try transformer.inferConfig(allocator, &bundle);
             break :blk try std.fmt.allocPrint(allocator, "{{\"type\":\"transformer\",\"layer_count\":{d},\"hidden_dim\":{d},\"heads\":{d},\"vocab_size\":{d}}}", .{ cfg.n_layer, cfg.n_embd, cfg.n_head, cfg.vocab });
         } else "{\"type\":\"mlp\",\"layer_count\":2}";
-        var capture_state = AttentionCapture{ .allocator = allocator, .enabled = want_attention };
+        var capture_state = CaptureState{
+            .allocator = allocator,
+            .want_attention = want_attention,
+            .want_hidden = want_activations or want_logit_lens,
+        };
         const result = try runProbeHooks(allocator, &bundle, input, top_k, max_passes, capture_state.hooks());
-        const base_attention = if (want_attention) try attentionJson(allocator, capture_state.maps.items) else null;
+        const base_attention = if (want_attention) try attentionJson(allocator, capture_state.attention_maps.items) else null;
+        const base_extra = try extrasJson(allocator, &bundle, &capture_state, want_activations, want_logit_lens, top_k, max_values);
 
         const compare_path = flagValue(args, "--compare");
         var edited_bundle: ?wsp.Bundle = null;
         var edited_result: ?probe_mod.ProbeResult = null;
         var edited_fp: []const u8 = "";
         var edited_attention: ?[]const u8 = null;
+        var edited_extra: ?[]const u8 = null;
         if (compare_path) |cp| {
             edited_bundle = try loadAny(io, allocator, cp);
             edited_fp = try edited_bundle.?.fingerprintHex(allocator);
-            var edited_capture = AttentionCapture{ .allocator = allocator, .enabled = want_attention };
+            var edited_capture = CaptureState{
+                .allocator = allocator,
+                .want_attention = want_attention,
+                .want_hidden = want_activations or want_logit_lens,
+            };
             edited_result = try runProbeHooks(allocator, &edited_bundle.?, input, top_k, max_passes, edited_capture.hooks());
-            edited_attention = if (want_attention) try attentionJson(allocator, edited_capture.maps.items) else null;
+            edited_attention = if (want_attention) try attentionJson(allocator, edited_capture.attention_maps.items) else null;
+            edited_extra = try extrasJson(allocator, &edited_bundle.?, &edited_capture, want_activations, want_logit_lens, top_k, max_values);
         }
         defer if (edited_bundle) |*b| b.deinit();
 
@@ -491,10 +634,10 @@ pub fn main(init: std.process.Init) !void {
             try payload.appendSlice(allocator, "null,");
         }
         try payload.appendSlice(allocator, "\"views\":[");
-        try appendMicroscopeView(allocator, &payload, input, fp, result, if (compare_path != null) "base" else "input 1", 0, base_attention);
+        try appendMicroscopeView(allocator, &payload, input, fp, result, if (compare_path != null) "base" else "input 1", 0, base_attention, base_extra);
         if (edited_result) |er| {
             try payload.append(allocator, ',');
-            try appendMicroscopeView(allocator, &payload, input, edited_fp, er, "edited", 1, edited_attention);
+            try appendMicroscopeView(allocator, &payload, input, edited_fp, er, "edited", 1, edited_attention, edited_extra);
         }
         try payload.appendSlice(allocator, "],\"verification\":{\"status\":\"not_run\"}}");
 

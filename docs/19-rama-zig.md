@@ -238,6 +238,11 @@ o de la metadata `head_dim`), validado contra un Llama diminuto de
 (diferencia máxima 1,95e-6). Otros detalles de Gemma (escalado de embeddings,
 GeGLU, ventana deslizante) siguen pendientes.
 
+El microscopio Zig emite también activaciones (`--capture activations`) y
+logit lens (`--capture logit_lens`): estados ocultos por capa vía
+`WspHooks.on_hidden`, proyección con la norma final y la cabeza de salida, y
+top-k con etiquetas de token legibles. Verificado en SmolLM2 (30 capas).
+
 Limitaciones restantes: no hay
 `serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
 debe ser `hidden / n_head`; los tipos IQ/TQ no están soportados.

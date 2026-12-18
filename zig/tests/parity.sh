@@ -224,6 +224,20 @@ grep -q 'directions=2' /tmp/opencode/parity_jspace.txt
 grep -q ' 2: singular=' /tmp/opencode/parity_jspace.txt
 echo "jspace top-k OK"
 
+echo "== Z5: microscope activations + logit lens =="
+(cd "$ROOT" && "$WSPZ" microscope tools/examples/tiny_llama.json "1,2,3" --out /tmp/opencode/parity_lens.html --template tools/wsp/templates/microscope.html --capture behavior,logits,activations,logit_lens --top-k 3 --max-passes 1 >/dev/null)
+"$PY" - <<'PY'
+import json, re
+h = open('/tmp/opencode/parity_lens.html', encoding='utf-8').read()
+d = json.loads(re.search(r'<script id="wsp-data" type="application/json">(.*?)</script>', h, re.S).group(1))
+r = d['views'][0]['result']
+assert len(r['activations']) == 2, len(r['activations'])
+assert len(r['logit_lens']) == 2, len(r['logit_lens'])
+assert all(len(a['pre_activation']['values']) > 0 for a in r['activations'])
+assert all(len(l['top_k']) == 3 for l in r['logit_lens'])
+print('activations/logit lens OK')
+PY
+
 echo "== Z5: microscope A/B =="
 (cd "$ROOT" && "$WSPZ" microscope tools/examples/tiny_mlp.json "1,0,-1" --compare tools/examples/tiny_mlp_edited.json --out /tmp/opencode/parity_ab.html --template tools/wsp/templates/microscope.html --top-k 2 --max-passes 2 >/dev/null)
 "$PY" - <<'PY'
