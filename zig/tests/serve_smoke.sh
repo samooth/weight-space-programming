@@ -12,6 +12,7 @@ OUT="$(mktemp -d)"
 LOG="$(mktemp)"
 "$ROOT/zig/zig-out/bin/wspz" serve \
   --allow-root "$ROOT" --output-root "$OUT" \
+  --template "$ROOT/tools/wsp/templates/microscope.html" \
   --port "$PORT" --csrf-token "$TOKEN" >"$LOG" 2>&1 &
 PID=$!
 trap 'kill "$PID" 2>/dev/null || true; rm -rf "$OUT" "$LOG"' EXIT
@@ -40,6 +41,13 @@ echo "$probe" | grep -q '"passes":1' || fail "probe payload: $probe"
 code=$(curl -s -o /dev/null -w '%{http_code}' \
   "http://127.0.0.1:$PORT/api/tensor?root=0&path=../../../etc/passwd&name=x")
 [ "$code" = "403" ] || fail "path escape should be 403, got $code"
+
+micro=$(curl -sf -X POST "http://127.0.0.1:$PORT/api/microscope" \
+  -H 'content-type: application/json' -H "x-csrf-token: $TOKEN" \
+  -d '{"root":0,"path":"tools/examples/tiny_mlp.json","input":[1,2,3],"top_k":2,"max_passes":1,"capture":"behavior,logits"}')
+echo "$micro" | grep -q '"url":"/files?path=labs/microscope_' || fail "microscope payload: $micro"
+page_url=$(echo "$micro" | sed -E 's/.*"url":"([^"]+)".*/\1/')
+curl -sf "http://127.0.0.1:$PORT$page_url" | grep -q 'id="wsp-data"' || fail "microscope page not served"
 
 stream=$(curl -sf -N -X POST "http://127.0.0.1:$PORT/api/compare/stream" \
   -H 'content-type: application/json' -H "x-csrf-token: $TOKEN" \

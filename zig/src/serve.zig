@@ -17,6 +17,7 @@ const std = @import("std");
 const wsp = @import("wsp.zig");
 const transformer = @import("transformer.zig");
 const safe_path = @import("safe_path.zig");
+const microscope_mod = @import("microscope.zig");
 
 pub const VERSION = "0.1.0";
 const MAX_BODY = 1_000_000;
@@ -28,6 +29,7 @@ pub const Options = struct {
     port: u16 = 7860,
     output_root: []const u8,
     csrf_token: []const u8,
+    template_path: []const u8 = "tools/wsp/templates/microscope.html",
 };
 
 const Response = struct {
@@ -314,8 +316,8 @@ fn handleRequest(
         }
         if (std.mem.eql(u8, path, "/files")) {
             const relative = (try queryValue(allocator, target, "path")) orelse return error.MissingArgument;
-            _ = try safe_path.check(allocator, io, &.{options.output_root}, relative);
             const joined = try std.fs.path.join(allocator, &.{ options.output_root, relative });
+            _ = try safe_path.check(allocator, io, &.{options.output_root}, joined);
             const data = std.Io.Dir.cwd().readFileAlloc(io, joined, allocator, .limited(64 * 1024 * 1024)) catch {
                 return respond(request, .{ .status = .not_found, .body = "{\"error\":\"not_found\"}" });
             };
@@ -365,6 +367,78 @@ fn handleRequest(
             return respond(request, .{ .status = .bad_request, .body = message });
         };
         return respond(request, .{ .body = result });
+    }
+
+    if (std.mem.eql(u8, path, "/api/microscope")) {
+        const ref = try refPath(allocator, object);
+        const compare_ref: ?ModelRef = if (getRef(object.get("compare"))) |compare_obj|
+            try refPath(allocator, compare_obj)
+        else
+            null;
+        const input = try inputFromBody(allocator, object);
+        const top_k = getInt(object.get("top_k"), 5);
+        const max_passes: ?usize = if (object.get("max_passes")) |value| switch (value) {
+            .integer => |i| @intCast(@max(0, i)),
+            else => null,
+        } else null;
+        const capture_text: []const u8 = if (object.get("capture")) |value| switch (value) {
+            .string => |text| text,
+            else => "behavior,logits",
+        } else "behavior,logits";
+
+        var bundle = try loadModel(allocator, io, options.roots, ref.root, ref.path);
+        defer bundle.deinit();
+        var edited: ?wsp.Bundle = null;
+        if (compare_ref) |compare_target| {
+            edited = try loadModel(allocator, io, options.roots, compare_target.root, compare_target.path);
+        }
+        defer if (edited) |*other| other.deinit();
+
+        const page = try microscope_mod.buildHtml(
+            allocator,
+            io,
+            &bundle,
+            if (edited) |*other| other else null,
+            .{
+                .template_path = options.template_path,
+                .title = if (object.get("title")) |value| switch (value) {
+                    .string => |text| text,
+                    else => "WSP Microscope (Zig serve)",
+                } else "WSP Microscope (Zig serve)",
+                .source = ref.path,
+                .input = input,
+                .top_k = top_k,
+                .max_passes = max_passes,
+                .captures = .{
+                    .attention = std.mem.indexOf(u8, capture_text, "attention") != null,
+                    .activations = std.mem.indexOf(u8, capture_text, "activations") != null,
+                    .logit_lens = std.mem.indexOf(u8, capture_text, "logit_lens") != null,
+                },
+            },
+        );
+
+        var random_bytes: [8]u8 = undefined;
+        io.random(&random_bytes);
+        const hex = std.fmt.bytesToHex(random_bytes, .lower);
+        const filename = try std.fmt.allocPrint(allocator, "microscope_{s}.html", .{&hex});
+        const relative = try std.fs.path.join(allocator, &.{ "labs", filename });
+        const full = try std.fs.path.join(allocator, &.{ options.output_root, relative });
+        _ = try safe_path.check(allocator, io, &.{options.output_root}, full);
+        const labs = try std.fs.path.join(allocator, &.{ options.output_root, "labs" });
+        try std.Io.Dir.cwd().createDirPath(io, labs);
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = full, .data = page });
+
+        var out = std.ArrayList(u8).empty;
+        try out.appendSlice(allocator, "{\"url\":");
+        const url = try std.fmt.allocPrint(allocator, "/files?path={s}", .{relative});
+        defer allocator.free(url);
+        try quoted(allocator, &out, url);
+        try out.appendSlice(allocator, ",\"path\":");
+        try quoted(allocator, &out, full);
+        try out.appendSlice(allocator, ",\"views\":");
+        try appendNumber(allocator, &out, @floatFromInt(if (compare_ref != null) @as(usize, 2) else 1));
+        try out.appendSlice(allocator, ",\"adapter\":\"zig\"}");
+        return respond(request, .{ .body = out.items });
     }
 
     if (std.mem.eql(u8, path, "/api/compare/stream")) {
@@ -477,7 +551,7 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, options: Options) !void {
 
     const message = try std.fmt.allocPrint(
         allocator,
-        "wspz serve on http://{s}:{d} (csrf token {s})\\n",
+        "wspz serve on http://{s}:{d} (csrf token {s})\n",
         .{ options.host, options.port, options.csrf_token },
     );
     defer allocator.free(message);
@@ -491,6 +565,7 @@ pub fn run(io: std.Io, allocator: std.mem.Allocator, options: Options) !void {
             .port = options.port,
             .output_root = options.output_root,
             .csrf_token = options.csrf_token,
+            .template_path = options.template_path,
         }, stream) catch {};
         stream.close(io);
     }

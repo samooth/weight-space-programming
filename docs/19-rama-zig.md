@@ -259,7 +259,7 @@ herramientas `fingerprint_model`, `list_tensors`, `probe`, `diff_weights`,
 `audit_against` y `bench_run`. Arena por petición para sesiones largas.
 
 `serve` en Zig (`serve.zig`, stdlib): HTTP localhost con `/api/health`,
-`/api/csrf`, `/api/models`, `/api/tensor`, `/api/probe`, `/api/compare/stream`
+`/api/csrf`, `/api/models`, `/api/tensor`, `/api/probe`, `/api/microscope`, `/api/compare/stream`
 (SSE) y `/files`; allowlist de rutas, límite de body, token CSRF obligatorio en
 POST y arena por petición. Smoke test en `zig/tests/serve_smoke.sh`.
 
