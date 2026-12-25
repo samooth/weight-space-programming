@@ -209,6 +209,7 @@ fn appendMicroscopeView(
     list: *std.ArrayList(u8),
     input: []const f32,
     fp: []const u8,
+    arch_json: []const u8,
     result: probe_mod.ProbeResult,
     side: []const u8,
     pair: usize,
@@ -220,7 +221,7 @@ fn appendMicroscopeView(
         if (i > 0) try list.append(allocator, ',');
         try appendFmt(allocator, list, "{d}", .{v});
     }
-    try appendFmt(allocator, list, "]}},\"result\":{{\"model_fingerprint\":\"{s}\",\"architecture\":{{\"type\":\"mlp\"}},\"behavior\":{{\"predicted\":{d},\"predicted_label\":\"{d}\",\"entropy\":{d},\"margin\":{d},\"top_k\":[", .{ fp, result.behavior.predicted, result.behavior.predicted, result.behavior.entropy, result.behavior.margin });
+    try appendFmt(allocator, list, "]}},\"result\":{{\"model_fingerprint\":\"{s}\",\"architecture\":{s},\"behavior\":{{\"predicted\":{d},\"predicted_label\":\"{d}\",\"entropy\":{d},\"margin\":{d},\"top_k\":[", .{ fp, arch_json, result.behavior.predicted, result.behavior.predicted, result.behavior.entropy, result.behavior.margin });
     for (result.behavior.top_k, 0..) |item, i| {
         if (i > 0) try list.append(allocator, ',');
         try appendFmt(allocator, list, "{{\"index\":{d},\"label\":\"{s}\",\"logit\":{d},\"probability\":{d}}}", .{ item.index, item.label, item.logit, item.probability });
@@ -363,6 +364,7 @@ pub fn buildHtml(
         &payload,
         options.input,
         fp,
+        arch_json,
         result,
         if (compare != null) "base" else "input 1",
         0,
@@ -376,6 +378,7 @@ pub fn buildHtml(
             &payload,
             options.input,
             edited_fp,
+            arch_json,
             edited,
             "edited",
             1,

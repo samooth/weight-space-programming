@@ -47,7 +47,15 @@ micro=$(curl -sf -X POST "http://127.0.0.1:$PORT/api/microscope" \
   -d '{"root":0,"path":"tools/examples/tiny_mlp.json","input":[1,2,3],"top_k":2,"max_passes":1,"capture":"behavior,logits"}')
 echo "$micro" | grep -q '"url":"/files?path=labs/microscope_' || fail "microscope payload: $micro"
 page_url=$(echo "$micro" | sed -E 's/.*"url":"([^"]+)".*/\1/')
-curl -sf "http://127.0.0.1:$PORT$page_url" | grep -q 'id="wsp-data"' || fail "microscope page not served"
+page=$(curl -sf "http://127.0.0.1:$PORT$page_url") || fail "microscope page not served"
+case "$page" in *'id="wsp-data"'*) ;; *) fail "microscope page not served" ;; esac
+case "$page" in *'"tool":"wsp-microscope"'*) ;; *) fail "microscope page payload missing" ;; esac
+# A/B through the API
+micro_ab=$(curl -sf -X POST "http://127.0.0.1:$PORT/api/microscope" \
+  -H 'content-type: application/json' -H "x-csrf-token: $TOKEN" \
+  -d '{"root":0,"path":"tools/examples/tiny_mlp.json","compare":{"root":0,"path":"tools/examples/tiny_mlp.json"},"input":[1,2,3],"top_k":2,"max_passes":1,"capture":"attention,activations,logit_lens"}')
+echo "$micro_ab" | grep -q '"views":2' || fail "microscope A/B views: $micro_ab"
+
 
 stream=$(curl -sf -N -X POST "http://127.0.0.1:$PORT/api/compare/stream" \
   -H 'content-type: application/json' -H "x-csrf-token: $TOKEN" \
