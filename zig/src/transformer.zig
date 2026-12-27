@@ -1169,3 +1169,312 @@ pub fn jacobianLastEmbedding(
     }
     return .{ .matrix = matrix, .outputs = outputs, .rows = rows, .cols = cols, .passes = passes };
 }
+
+// ---------------------------------------------------------------------------
+// Unit tests for transformer building blocks (RoPE, RMSNorm, SwiGLU, GQA)
+// ---------------------------------------------------------------------------
+
+fn addTestTensor(bundle: *wsp.Bundle, name: []const u8, shape: []const usize, values: []const f32) !void {
+    const allocator = bundle.allocator;
+    try bundle.tensors.append(allocator, .{
+        .name = try allocator.dupe(u8, name),
+        .shape = try allocator.dupe(usize, shape),
+        .dtype = try allocator.dupe(u8, "float32"),
+        .values = try allocator.dupe(f32, values),
+    });
+}
+
+test "rope is identity at position 0 and preserves norms" {
+    const original = [_]f32{ 0.3, -0.7, 1.1, 0.2, -0.4, 0.9, 0.5, -0.1 };
+    var at_zero = original;
+    applyRope(&at_zero, 0, 4, 2, 10000.0);
+    for (original, at_zero) |a, b| try std.testing.expectApproxEqAbs(a, b, 1e-6);
+
+    var rotated = original;
+    applyRope(&rotated, 7, 4, 2, 10000.0);
+    var before: f64 = 0;
+    var after: f64 = 0;
+    for (original) |x| before += @as(f64, x) * x;
+    for (rotated) |x| after += @as(f64, x) * x;
+    try std.testing.expectApproxEqAbs(@sqrt(before), @sqrt(after), 1e-5);
+}
+
+test "rope rotates each pair by theta^(-2i/d)" {
+    var v = [_]f32{ 1, 0, 0, 0 };
+    applyRope(&v, 1, 4, 1, 10000.0);
+    // i=0: freq = 1, angle = 1; pair (0,2) rotates by (cos 1, sin 1).
+    try std.testing.expectApproxEqAbs(@as(f32, @floatCast(@cos(1.0))), v[0], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, @floatCast(@sin(1.0))), v[2], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), v[1], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), v[3], 1e-6);
+
+    // Second head is rotated independently, same formula.
+    var two = [_]f32{ 0, 0, 0, 0, 1, 0, 0, 0 };
+    applyRope(&two, 1, 4, 2, 10000.0);
+    try std.testing.expectApproxEqAbs(@as(f32, @floatCast(@cos(1.0))), two[4], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, @floatCast(@sin(1.0))), two[6], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), two[5], 1e-6);
+}
+
+test "rope dot product depends only on relative position" {
+    const q0 = [_]f32{ 0.4, -0.2, 1.0, 0.3 };
+    const k0 = [_]f32{ 0.9, 0.1, -0.5, 0.6 };
+
+    var qa = q0;
+    var ka = k0;
+    applyRope(&qa, 3, 4, 1, 10000.0);
+    applyRope(&ka, 7, 4, 1, 10000.0);
+    var dot_a: f32 = 0;
+    for (qa, ka) |a, b| dot_a += a * b;
+
+    // Shift both positions by the same offset: dot product is unchanged.
+    var qb = q0;
+    var kb = k0;
+    applyRope(&qb, 11, 4, 1, 10000.0);
+    applyRope(&kb, 15, 4, 1, 10000.0);
+    var dot_b: f32 = 0;
+    for (qb, kb) |a, b| dot_b += a * b;
+    try std.testing.expectApproxEqAbs(dot_a, dot_b, 1e-5);
+
+    // A different relative distance changes the dot product.
+    var kc = k0;
+    applyRope(&kc, 8, 4, 1, 10000.0);
+    var dot_c: f32 = 0;
+    for (qa, kc) |a, b| dot_c += a * b;
+    try std.testing.expect(@abs(dot_a - dot_c) > 1e-3);
+}
+
+test "rms norm matches the formula, is scale invariant and normalizes rms" {
+    const x = [_]f32{ 1, 2, -1, 0.5 };
+    const weight = [_]f32{ 1, 1.5, 0.5, 2 };
+    const eps: f32 = 1e-6;
+    var out: [4]f32 = undefined;
+    rmsNorm(&x, &weight, &out, eps);
+
+    var sum_sq: f64 = 0;
+    for (x) |v| sum_sq += @as(f64, v) * v;
+    const inv = 1.0 / @sqrt(sum_sq / 4.0 + eps);
+    for (x, weight, out) |a, w, got| {
+        try std.testing.expectApproxEqAbs(@as(f32, @floatCast(@as(f64, a) * inv * w)), got, 1e-5);
+    }
+
+    // Scaling the input does not change the normalized output.
+    const scaled = [_]f32{ 4, 8, -4, 2 };
+    var out_scaled: [4]f32 = undefined;
+    rmsNorm(&scaled, &weight, &out_scaled, eps);
+    for (out, out_scaled) |a, b| try std.testing.expectApproxEqAbs(a, b, 1e-5);
+
+    // With unit weights the output RMS is ~1.
+    const ones = [_]f32{ 1, 1, 1, 1 };
+    var normalized: [4]f32 = undefined;
+    rmsNorm(&x, &ones, &normalized, eps);
+    var norm_sq: f64 = 0;
+    for (normalized) |v| norm_sq += @as(f64, v) * v;
+    try std.testing.expectApproxEqAbs(@as(f32, @floatCast(@sqrt(norm_sq / 4.0))), 1.0, 1e-4);
+}
+
+test "silu and gelu match reference values" {
+    try std.testing.expectApproxEqAbs(@as(f32, 0), silu(0), 1e-7);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.7310586), silu(1), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, -0.2689414), silu(-1), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), gelu(0), 1e-7);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.8413447), gelu(1), 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, -0.1586553), gelu(-1), 1e-5);
+}
+
+test "swiglu mlp applies silu(gate(x)) * up(x) before down projection" {
+    const allocator = std.testing.allocator;
+    const d = 2;
+    const ff = 2;
+    const config = Config{
+        .n_layer = 1,
+        .n_head = 1,
+        .n_head_kv = 1,
+        .n_embd = d,
+        .n_ctx = 8,
+        .vocab = 2,
+        .n_ff = ff,
+        .head_dim = 2,
+        .rms_eps = 1e-6,
+    };
+    const identity = [_]f32{ 1, 0, 0, 1 };
+    const zeros_qkv: [12]f32 = @splat(0);
+    const zeros_out: [4]f32 = @splat(0);
+    const unit = [_]f32{ 1, 1 };
+    const emb = [_]f32{ 1, 0.5, 0, 1 };
+
+    var bundle = wsp.Bundle.init(allocator, "swiglu");
+    defer bundle.deinit();
+    try addTestTensor(&bundle, "tok_emb.weight", &.{ 2, 2 }, &emb);
+    try addTestTensor(&bundle, "blocks.0.ln1.weight", &.{2}, &unit);
+    try addTestTensor(&bundle, "blocks.0.attn.qkv.weight", &.{ 6, 2 }, &zeros_qkv);
+    try addTestTensor(&bundle, "blocks.0.attn.out.weight", &.{ 2, 2 }, &zeros_out);
+    try addTestTensor(&bundle, "blocks.0.ln2.weight", &.{2}, &unit);
+    try addTestTensor(&bundle, "blocks.0.mlp.gate.weight", &.{ ff, d }, &identity);
+    try addTestTensor(&bundle, "blocks.0.mlp.fc.weight", &.{ ff, d }, &identity);
+    try addTestTensor(&bundle, "blocks.0.mlp.proj.weight", &.{ d, ff }, &identity);
+    try addTestTensor(&bundle, "ln_f.weight", &.{2}, &unit);
+    try addTestTensor(&bundle, "head.weight", &.{ 2, 2 }, &identity);
+
+    const logits = try forwardLogits(allocator, &bundle, &[_]usize{0}, config, .{});
+    defer allocator.free(logits);
+
+    // Attention is all zeros, so hidden stays at the token embedding until the MLP.
+    const eps: f64 = config.rms_eps;
+    const inv1 = 1.0 / @sqrt((1.0 * 1.0 + 0.5 * 0.5) / 2.0 + eps);
+    const normed = [2]f64{ 1.0 * inv1, 0.5 * inv1 };
+    var hidden: [2]f64 = undefined;
+    for (0..2) |i| {
+        const s = normed[i] / (1.0 + @exp(-normed[i]));
+        // gate = up = normed; SwiGLU: silu(gate) * up, then identity down projection.
+        hidden[i] = @as(f64, if (i == 0) @as(f32, 1) else @as(f32, 0.5)) + s * normed[i];
+    }
+    const inv_final = 1.0 / @sqrt((hidden[0] * hidden[0] + hidden[1] * hidden[1]) / 2.0 + eps);
+    try std.testing.expectApproxEqAbs(@as(f32, @floatCast(hidden[0] * inv_final)), logits[0], 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, @floatCast(hidden[1] * inv_final)), logits[1], 1e-4);
+
+    // silu(0)=0: a zero gate removes the MLP update entirely.
+    var bundle_off = wsp.Bundle.init(allocator, "swiglu-off");
+    defer bundle_off.deinit();
+    try addTestTensor(&bundle_off, "tok_emb.weight", &.{ 2, 2 }, &emb);
+    try addTestTensor(&bundle_off, "blocks.0.ln1.weight", &.{2}, &unit);
+    try addTestTensor(&bundle_off, "blocks.0.attn.qkv.weight", &.{ 6, 2 }, &zeros_qkv);
+    try addTestTensor(&bundle_off, "blocks.0.attn.out.weight", &.{ 2, 2 }, &zeros_out);
+    try addTestTensor(&bundle_off, "blocks.0.ln2.weight", &.{2}, &unit);
+    try addTestTensor(&bundle_off, "blocks.0.mlp.gate.weight", &.{ ff, d }, &zeros_out);
+    try addTestTensor(&bundle_off, "blocks.0.mlp.fc.weight", &.{ ff, d }, &identity);
+    try addTestTensor(&bundle_off, "blocks.0.mlp.proj.weight", &.{ d, ff }, &identity);
+    try addTestTensor(&bundle_off, "ln_f.weight", &.{2}, &unit);
+    try addTestTensor(&bundle_off, "head.weight", &.{ 2, 2 }, &identity);
+    const logits_off = try forwardLogits(allocator, &bundle_off, &[_]usize{0}, config, .{});
+    defer allocator.free(logits_off);
+    // Hidden [1, 0.5] passed through the final RMSNorm unchanged (unit weights).
+    try std.testing.expectApproxEqAbs(@as(f32, @floatCast(1.0 * inv1)), logits_off[0], 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, @floatCast(0.5 * inv1)), logits_off[1], 1e-4);
+    try std.testing.expect(@abs(logits_off[0] - logits[0]) > 1e-3);
+    try std.testing.expect(@abs(logits_off[1] - logits[1]) > 1e-4);
+}
+
+fn fillDeterministic(values: []f32, seed: u32) void {
+    var state: u32 = seed;
+    for (values) |*v| {
+        state = state *% 1664525 +% 1013904223;
+        const unit = @as(f32, @floatFromInt(state >> 8)) / 16777216.0;
+        v.* = unit - 0.5;
+    }
+}
+
+test "gqa matches mha when kv heads are duplicated" {
+    const allocator = std.testing.allocator;
+    const d = 4;
+    const heads = 2;
+    const head_dim = 2;
+    const ff = 4;
+    const vocab = 3;
+    const q_dim = heads * head_dim;
+    const kv_dim = head_dim;
+
+    var values: [72]f32 = undefined;
+    fillDeterministic(values[0..72], 7);
+    const tok_emb = values[0..24]; // 3 x 4
+    const qkv_gqa = values[24..56]; // 8 x 4
+    const out_w = values[56..72]; // 4 x 4
+    var more: [48]f32 = undefined;
+    fillDeterministic(&more, 11);
+    const ln1 = more[0..4];
+    const ln2 = more[4..8];
+    const ln_f = more[8..12];
+    const gate = more[12..28]; // 4 x 4
+    const fc = more[28..44]; // 4 x 4
+    var proj_buf: [16]f32 = undefined;
+    fillDeterministic(&proj_buf, 19);
+    const proj = proj_buf[0..16];
+    var head_buf: [12]f32 = undefined;
+    fillDeterministic(&head_buf, 23);
+    const head = head_buf[0..12]; // 3 x 4
+
+    const config_gqa = Config{
+        .n_layer = 1,
+        .n_head = heads,
+        .n_head_kv = 1,
+        .n_embd = d,
+        .n_ctx = 8,
+        .vocab = vocab,
+        .n_ff = ff,
+        .head_dim = head_dim,
+    };
+
+    // GQA bundle: fused qkv layout [q(4) | k(2) | v(2)].
+    var gqa = wsp.Bundle.init(allocator, "gqa");
+    defer gqa.deinit();
+    try addTestTensor(&gqa, "tok_emb.weight", &.{ vocab, d }, tok_emb);
+    try addTestTensor(&gqa, "blocks.0.ln1.weight", &.{d}, ln1[0..4]);
+    try addTestTensor(&gqa, "blocks.0.attn.qkv.weight", &.{ q_dim + 2 * kv_dim, d }, qkv_gqa);
+    try addTestTensor(&gqa, "blocks.0.attn.out.weight", &.{ d, q_dim }, out_w[0..16]);
+    try addTestTensor(&gqa, "blocks.0.ln2.weight", &.{d}, ln2[0..4]);
+    try addTestTensor(&gqa, "blocks.0.mlp.gate.weight", &.{ ff, d }, gate[0..16]);
+    try addTestTensor(&gqa, "blocks.0.mlp.fc.weight", &.{ ff, d }, fc[0..16]);
+    try addTestTensor(&gqa, "blocks.0.mlp.proj.weight", &.{ d, ff }, proj[0..16]);
+    try addTestTensor(&gqa, "ln_f.weight", &.{d}, ln_f[0..4]);
+    try addTestTensor(&gqa, "head.weight", &.{ vocab, d }, head[0..12]);
+
+    // MHA bundle: same weights, K/V heads duplicated for each query head.
+    var mha_qkv: [12 * 4]f32 = undefined;
+    @memcpy(mha_qkv[0..16], qkv_gqa[0..16]); // q
+    @memcpy(mha_qkv[16..24], qkv_gqa[16..24]); // k head 0
+    @memcpy(mha_qkv[24..32], qkv_gqa[16..24]); // k head 1 = copy of head 0
+    @memcpy(mha_qkv[32..40], qkv_gqa[24..32]); // v head 0
+    @memcpy(mha_qkv[40..48], qkv_gqa[24..32]); // v head 1 = copy of head 0
+
+    var mha = wsp.Bundle.init(allocator, "mha");
+    defer mha.deinit();
+    try addTestTensor(&mha, "tok_emb.weight", &.{ vocab, d }, tok_emb);
+    try addTestTensor(&mha, "blocks.0.ln1.weight", &.{d}, ln1[0..4]);
+    try addTestTensor(&mha, "blocks.0.attn.qkv.weight", &.{ q_dim + 2 * heads * head_dim, d }, &mha_qkv);
+    try addTestTensor(&mha, "blocks.0.attn.out.weight", &.{ d, q_dim }, out_w[0..16]);
+    try addTestTensor(&mha, "blocks.0.ln2.weight", &.{d}, ln2[0..4]);
+    try addTestTensor(&mha, "blocks.0.mlp.gate.weight", &.{ ff, d }, gate[0..16]);
+    try addTestTensor(&mha, "blocks.0.mlp.fc.weight", &.{ ff, d }, fc[0..16]);
+    try addTestTensor(&mha, "blocks.0.mlp.proj.weight", &.{ d, ff }, proj[0..16]);
+    try addTestTensor(&mha, "ln_f.weight", &.{d}, ln_f[0..4]);
+    try addTestTensor(&mha, "head.weight", &.{ vocab, d }, head[0..12]);
+
+    const config_mha = Config{
+        .n_layer = 1,
+        .n_head = heads,
+        .n_head_kv = heads,
+        .n_embd = d,
+        .n_ctx = 8,
+        .vocab = vocab,
+        .n_ff = ff,
+        .head_dim = head_dim,
+    };
+    const tokens = [_]usize{ 0, 2, 1 };
+    const logits_gqa = try forwardLogits(allocator, &gqa, &tokens, config_gqa, .{});
+    defer allocator.free(logits_gqa);
+    const logits_mha = try forwardLogits(allocator, &mha, &tokens, config_mha, .{});
+    defer allocator.free(logits_mha);
+    for (logits_gqa, logits_mha) |a, b| try std.testing.expectApproxEqAbs(a, b, 1e-5);
+
+    // And the logits are not trivially constant across tokens.
+    try std.testing.expect(@abs(logits_gqa[0] - logits_gqa[1]) > 1e-4);
+}
+
+test "inferConfig reads GQA metadata and rejects incompatible head counts" {
+    const allocator = std.testing.allocator;
+    var bundle = wsp.Bundle.init(allocator, "cfg");
+    defer bundle.deinit();
+    const zeros_qkv: [16]f32 = @splat(0);
+    try addTestTensor(&bundle, "tok_emb.weight", &.{ 2, 4 }, &.{ 1, 0, 0, 0, 0, 1, 0, 0 });
+    try addTestTensor(&bundle, "blocks.0.attn.qkv.weight", &.{ 8, 4 }, &zeros_qkv);
+    try bundle.meta.put("n_head", 4);
+    try bundle.meta.put("n_head_kv", 2);
+    const cfg = try inferConfig(allocator, &bundle);
+    try std.testing.expectEqual(@as(usize, 4), cfg.n_head);
+    try std.testing.expectEqual(@as(usize, 2), cfg.n_head_kv);
+    try std.testing.expectEqual(@as(usize, 1), cfg.head_dim);
+
+    try bundle.meta.put("n_head", 3);
+    try bundle.meta.put("n_head_kv", 2);
+    try std.testing.expectError(error.InvalidHeadCount, inferConfig(allocator, &bundle));
+}

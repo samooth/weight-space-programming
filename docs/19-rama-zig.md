@@ -1,7 +1,7 @@
 # Rama `zig-native`: WSP sin PyTorch ni transformers
 
 Branch creada: **`zig-native`** (desde `main`). Estado: **Z1–Z5 implementados**.
-Verificación: `zig build test` (3 tests) y `bash zig/tests/parity.sh` (todas las
+Verificación: `zig build test` (45 tests) y `bash zig/tests/parity.sh` (todas las
 comparaciones contra el oráculo Python pasan).
 
 ## 1. Objetivo

@@ -1,7 +1,7 @@
 # TODO — WSP
 
 Estado: `main` estable (Python, 182 tests) · `zig-native` experimental (motor Zig,
-20 tests + paridad). Última actualización: 2026-12-17.
+45 tests + paridad). Última actualización: 2026-12-27.
 
 Historial completado (v0.5.0): safetensors fragmentados/HF checkpoints, `bench`,
 MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutorial,
@@ -13,8 +13,8 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 - [x] `--help` real por subcomando en `wspz`.
 - [x] Tests de GGUF malformado (cabecera truncada, conteos gigantes, tipo
   desconocido, shard fuera de rango) sin pánicos.
-- [ ] Tests unitarios del transformer (GQA, RoPE, SwiGLU) en `zig build test`.
-- [ ] Limpiar artefactos GGUF temporales de `tools/artifacts/`.
+- [x] Tests unitarios del transformer (GQA, RoPE, SwiGLU) en `zig build test`.
+- [x] Limpiar artefactos GGUF temporales de `tools/artifacts/`.
 
 ## P1 — rendimiento y capacidad
 
