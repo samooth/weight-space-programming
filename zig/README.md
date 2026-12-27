@@ -57,6 +57,23 @@ format. `edit`/`search --out *.gguf` also write `*.gguf.manifest.json` with
 `--max-passes` budget (base probe + Jacobian + candidate probes) and never
 mutates the input file.
 
+## Architectures
+
+- **Dense transformer**: GPT-2 style IR + Llama/Qwen (RoPE, RMSNorm, GQA,
+  SwiGLU), arbitrary `head_dim`.
+- **MoE (`qwen3moe`)**: router `ffn_gate_inp` + top-k experts
+  (`ffn_{gate,up,down}_exps`) in both full and incremental paths. `probe --json`
+  on an MoE model also emits per-layer `router` selections
+  (`experts` + softmax `weights`, last token), useful for microscope/bench
+  inspection. Validated with `loggenix-moe-0.4B` and the deterministic
+  `tools/examples/tiny_moe.json` fixture (`zig/tests/parity.sh`).
+- **Qwen3.5 hybrid** (`qwen35`): per-layer dispatch between Gated DeltaNet
+  (SSM: `attn_qkv`/`attn_gate`/`ssm_*`, causal conv1d + delta-rule recurrence)
+  and GQA full-attention blocks (fused Q+G projection, Q/K RMS norm, partial
+  RoPE via `rope.dimension_count`). `probe`/`generate` smoke-tested with
+  `Qwen3.5-0.8B-Q8_0.gguf` (24 layers: 18 SSM + 6 GQA). `generate` uses the
+  full-forward path for SSM models (no incremental SSM KV state yet).
+
 ## Layout
 
 ```text

@@ -147,6 +147,20 @@ softmax, comportamiento, presupuesto, Jacobiano y dirección de sensibilidad),
 `jspace --suggest N` devuelve el top-k por deflación; `microscope --compare`
 genera la vista A/B. `edit --out *.gguf` escribe el checkpoint y un `.manifest.json`.
 
+**Arquitecturas extendidas (2026-12):**
+
+- **MoE `qwen3moe`**: router `ffn_gate_inp` + top-k expertos SwiGLU
+  (`ffn_{gate,up,down}_exps`) en forward completo e incremental. `probe --json`
+  incluye `router` por capa (expertos y pesos) cuando el modelo es MoE. Fixture
+  determinista `tools/examples/tiny_moe.json` generado por
+  `tools/cases/zig_tiny_moe.py` y verificado en `zig/tests/parity.sh`.
+- **Qwen3.5 híbrido** (`qwen35`): dispatch por tipo de capa entre Gated DeltaNet
+  (SSM: `attn_qkv`/`attn_gate`/`ssm_*`, conv causal + recurrencia delta-rule) y
+  bloques GQA con Q+G fusionado, Q/K RMS norm y RoPE parcial
+  (`rope.dimension_count`). Validado por ejecución con
+  `Qwen3.5-0.8B-Q8_0.gguf` (24 capas: 18 SSM + 6 GQA). `generate` usa forward
+  completo para modelos SSM (sin estado SSM/KV incremental todavía).
+
 Comandos ya disponibles en `wspz`:
 
 ```

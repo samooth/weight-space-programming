@@ -31,7 +31,11 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 - [x] `jspace` para transformer (Jacobiano respecto a embeddings, `--dim` acotado).
 - [x] `serve` en Zig (HTTP + SSE + CSRF + allowlist + `/api/microscope`).
 - [ ] Batching / varias secuencias.
-- [ ] MoE y arquitecturas híbridas (Qwen3.5, DeepSeek).
+- [x] MoE `qwen3moe` (router + top-k expertos) y Qwen3.5 híbrido 0.8B
+  (Gated DeltaNet/SSM + GQA) en `probe`/`generate`; router MoE expuesto en
+  `probe --json`; fixture/paridad `tiny_moe`.
+- [ ] DeepSeek y MoE variantes/aditionales; KV cache SSE/SSM incremental y
+  batching.
 - [x] Búsqueda de dirección para edits (jspace → medir con bench): `wspz search`.
 
 ## Toolbench Python (`main`)
