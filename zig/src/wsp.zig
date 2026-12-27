@@ -358,11 +358,19 @@ pub fn loadBundle(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !B
     return bundle;
 }
 
-/// Write a bundle back to the WSP JSON format.
-pub fn writeBundle(io: std.Io, allocator: std.mem.Allocator, bundle: *Bundle, path: []const u8) !void {
+/// Encode a bundle in the WSP JSON format, preserving the numeric model
+/// metadata (n_head, n_ctx, rope_theta, ...) that `loadBundle` consumes.
+pub fn encodeBundle(allocator: std.mem.Allocator, bundle: *Bundle) ![]u8 {
     var out = std.ArrayList(u8).empty;
-    defer out.deinit(allocator);
-    try out.appendSlice(allocator, "{\"metadata\":{\"name\":\"wspz-output\"},\"tensors\":{");
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, "{\"metadata\":{\"name\":\"wspz-output\"");
+    for (META_KEYS) |key| {
+        const value = bundle.meta.get(key) orelse continue;
+        const part = try std.fmt.allocPrint(allocator, ",\"{s}\":{d}", .{ key, value });
+        defer allocator.free(part);
+        try out.appendSlice(allocator, part);
+    }
+    try out.appendSlice(allocator, "},\"tensors\":{");
     for (bundle.tensors.items, 0..) |t, ti| {
         if (ti > 0) try out.append(allocator, ',');
         const head = try std.fmt.allocPrint(allocator, "\"{s}\":{{\"dtype\":\"{s}\",\"shape\":[", .{ t.name, t.dtype });
@@ -384,7 +392,14 @@ pub fn writeBundle(io: std.Io, allocator: std.mem.Allocator, bundle: *Bundle, pa
         try out.appendSlice(allocator, "]}");
     }
     try out.appendSlice(allocator, "}}\n");
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.items });
+    return out.toOwnedSlice(allocator);
+}
+
+/// Write a bundle back to the WSP JSON format.
+pub fn writeBundle(io: std.Io, allocator: std.mem.Allocator, bundle: *Bundle, path: []const u8) !void {
+    const bytes = try encodeBundle(allocator, bundle);
+    defer allocator.free(bytes);
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = bytes });
 }
 
 test "python-compatible fingerprint format" {
@@ -400,4 +415,20 @@ test "python-compatible fingerprint format" {
     const fp = try b.fingerprintHex(allocator);
     defer allocator.free(fp);
     try std.testing.expect(std.mem.startsWith(u8, fp, "sha256:"));
+}
+
+test "json writer preserves model metadata" {
+    const allocator = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var b = Bundle.init(allocator, "tiny");
+    defer b.deinit();
+    try b.meta.put("n_head", 2);
+    try b.meta.put("rope_theta", 10000);
+    try b.meta.put("alignment", 32); // not a model metadata key
+    const bytes = try encodeBundle(a, &b);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "\"n_head\":2") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "\"rope_theta\":10000") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "alignment") == null);
 }

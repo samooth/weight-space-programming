@@ -42,27 +42,45 @@ wspz generate MODEL --text "Once upon a time" -n 16 \
 wspz edit MODEL --op rank1 --tensor blk.0.attn_q.weight \
   --u 1,0 --v 0,1 --strength 0.5 --out edited.gguf
 wspz jspace MODEL "1,2,3" --suggest 3  # local sensitivity directions
+wspz search MODEL "1,0,-1" --goal margin --max-passes 9 \
+  --out edited.json --json             # jspace -> project_out -> bounded probe
 wspz microscope MODEL "1,2,3" --out page.html
+wspz bench --tasks ../tools/cases/search_suite.json
+wspz mcp --allow-root ../tools/examples            # MCP stdio server
+wspz serve --allow-root ../tools/examples --port 8765
 ```
 
 Inputs can be GGUF (single file or sharded directory) or the WSP JSON bundle
-format. `edit --out *.gguf` also writes `*.gguf.manifest.json`.
+format. `edit`/`search --out *.gguf` also write `*.gguf.manifest.json` with
+`verification.status = "not_run"`; JSON outputs preserve model metadata
+(`n_head`, `n_ctx`, `rope_theta`, ...). `search` enforces its total
+`--max-passes` budget (base probe + Jacobian + candidate probes) and never
+mutates the input file.
 
 ## Layout
 
 ```text
 build.zig, build.zig.zon   build definition (no dependencies)
 src/main.zig              CLI
-src/wsp.zig               bundles, SHA-256 fingerprint, GGUF/JSON loading
+src/wsp.zig               bundles, SHA-256 fingerprint, GGUF/JSON loading+writes
 src/gguf.zig              GGUF v2/v3 reader/writer, tensor data bridge
 src/dequant.zig           GGML CPU dequantizers (F32/F16/BF16/Q4_K/Q6_K/Q8_0/...)
-src/transformer.zig       transformer forward, KV cache, greedy/sampled generation
+src/quantize.zig          Q8_0 / Q4_K quantization for GGUF output
+src/matmul.zig            portable vectorized matmul
+src/transformer.zig       transformer forward, KV cache, sampling, jspace, generation
 src/probe.zig             MLP forward, softmax, behavior, Jacobian
 src/hooks.zig             WspHooks instrumentation (ctx + optional callbacks)
 src/tokenizer.zig         GGUF vocabulary adapter
 src/tokenizer/            byte-level BPE + Unicode pre-tokenization
+src/search.zig            bounded direction search (jspace -> project_out -> probe)
+src/microscope.zig        microscope payload + A/B comparison
 src/ab_page.zig           self-contained A/B generation HTML
+src/bench.zig             JSON task suites (diff/probe/search)
+src/mcp.zig               MCP stdio JSON-RPC server
+src/serve.zig             localhost HTTP/SSE workbench
+src/safe_path.zig         path allowlist helper
 tests/parity.sh           Zig vs Python parity checks
+tests/serve_smoke.sh      serve smoke test
 ```
 
 ## Principles

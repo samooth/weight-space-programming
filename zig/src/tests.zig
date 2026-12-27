@@ -9,6 +9,7 @@ test {
     _ = @import("matmul.zig");
     _ = @import("quantize.zig");
     _ = @import("bench.zig");
+    _ = @import("search.zig");
     _ = @import("mcp.zig");
     _ = @import("serve.zig");
     _ = @import("hooks.zig");

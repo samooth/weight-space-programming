@@ -240,6 +240,7 @@ fn metadataKey(wsp_key: []const u8) ?[]const u8 {
         .{ "n_ff", "feed_forward_length" },
         .{ "rope_theta", "rope.freq_base" },
         .{ "rms_eps", "attention.layer_norm_rms_epsilon" },
+        .{ "head_dim", "attention.key_length" },
     };
     for (pairs) |pair| {
         if (std.mem.eql(u8, wsp_key, pair[0])) return pair[1];
@@ -269,8 +270,20 @@ pub fn writeBundle(
     meta: ?*const std.StringHashMap(f64),
     quant: Quant,
 ) !void {
+    const bytes = try encodeBundle(allocator, tensors, arch, meta, quant);
+    defer allocator.free(bytes);
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = bytes });
+}
+
+pub fn encodeBundle(
+    allocator: std.mem.Allocator,
+    tensors: []const WriteTensor,
+    arch: []const u8,
+    meta: ?*const std.StringHashMap(f64),
+    quant: Quant,
+) ![]u8 {
     var out = std.ArrayList(u8).empty;
-    defer out.deinit(allocator);
+    errdefer out.deinit(allocator);
     const appendU32 = struct {
         fn go(a: std.mem.Allocator, list: *std.ArrayList(u8), v: u32) !void {
             var buf: [4]u8 = undefined;
@@ -293,7 +306,14 @@ pub fn writeBundle(
     }.go;
 
     var entries: usize = 2; // general.architecture + general.alignment
-    if (meta) |m| entries += m.count();
+    if (meta) |m| {
+        // Only count keys that are actually written below (e.g. "alignment"
+        // is kept in bundle.meta for diagnostics but not re-emitted).
+        var count_it = m.iterator();
+        while (count_it.next()) |entry| {
+            if (metadataKey(entry.key_ptr.*) != null) entries += 1;
+        }
+    }
 
     try out.appendSlice(allocator, "GGUF");
     try appendU32(allocator, &out, 3);
@@ -366,7 +386,7 @@ pub fn writeBundle(
             }
         }
     }
-    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = out.items });
+    return out.toOwnedSlice(allocator);
 }
 
 pub fn freeInfo(allocator: std.mem.Allocator, info: *Info) void {
@@ -434,4 +454,23 @@ test "tensorValues validates dtype, blocks and bounds" {
     var dims10 = [_]u64{10};
     const unaligned = TensorInfo{ .name = "w", .dims = &dims10, .dtype = 8, .offset = 0 };
     try std.testing.expectError(error.InvalidGgufTensor, tensorValues(allocator, &data, info, unaligned));
+}
+
+test "encodeBundle counts only mapped metadata entries" {
+    const allocator = std.testing.allocator;
+    const values = [_]f32{ 1, 2, 3, 4 };
+    const tensors = [_]WriteTensor{.{ .name = "w", .shape = &[_]usize{ 2, 2 }, .values = &values }};
+    var meta = std.StringHashMap(f64).init(allocator);
+    defer meta.deinit();
+    try meta.put("alignment", 32); // kept in bundle.meta, not emitted
+    try meta.put("unknown_key", 1.5);
+    try meta.put("head_dim", 2);
+    try meta.put("n_head", 2);
+    const bytes = try encodeBundle(allocator, &tensors, "llama", &meta, .f32);
+    defer allocator.free(bytes);
+    var parsed = try readInfo(allocator, bytes);
+    defer freeInfo(allocator, &parsed);
+    try std.testing.expectEqual(@as(usize, 1), parsed.tensors.items.len);
+    try std.testing.expect(parsed.metadata.contains("llama.attention.key_length"));
+    try std.testing.expect(parsed.metadata.contains("llama.attention.head_count"));
 }

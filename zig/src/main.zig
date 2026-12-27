@@ -7,6 +7,7 @@ const transformer = @import("transformer.zig");
 const tokenizer_mod = @import("tokenizer.zig");
 const ab_page = @import("ab_page.zig");
 const bench_mod = @import("bench.zig");
+const search_mod = @import("search.zig");
 const mcp_mod = @import("mcp.zig");
 const serve_mod = @import("serve.zig");
 const microscope_mod = @import("microscope.zig");
@@ -72,6 +73,7 @@ fn commandUsage(cmd: []const u8) ?[]const u8 {
         .{ "generate", "wspz generate FILE (--ids IDS|--text TEXT) [-n N] [--temperature T] [--top-k-sample K] [--top-p P] [--min-p P] [--repetition-penalty R] [--kv-quant q8_0] [--seed S] [--compare OTHER] [--out PAGE]" },
         .{ "edit", "wspz edit FILE --op OP --tensor NAME --out OUT [--other FILE] [--alpha F|--tensors NAMES] [--quant f32|q8_0|q4_k]" },
         .{ "jspace", "wspz jspace FILE INPUT|--text TEXT [--suggest N] [--dim N] [--max-passes N]" },
+        .{ "search", "wspz search FILE INPUT|--text TEXT [--tensor NAME] [--axis input|output] [--candidates K] [--goal margin|entropy] [--top-k K] [--dim N] [--max-passes N] [--out PATH] [--quant f32|q8_0|q4_k] [--json]" },
         .{ "microscope", "wspz microscope FILE INPUT [--compare OTHER] --out PAGE [--template FILE]" },
         .{ "bench", "wspz bench [--tasks SUITE.json] [--reveal-hidden] [--json]" },
         .{ "mcp", "wspz mcp --allow-root DIR [--allow-root DIR]... [--allow-any]" },
@@ -158,6 +160,8 @@ pub fn main(init: std.process.Init) !void {
                 "  generate FILE (--ids IDS|--text TEXT) [-n N] [--max-passes N]\n" ++
                 "           [--temperature T] [--top-k-sample K] [--top-p P] [--min-p P] [--repetition-penalty R] [--kv-quant q8_0] [--seed S] [--compare OTHER] [--out PAGE]\n" ++
                 "  jspace FILE INPUT\n" ++
+                "  search FILE INPUT|--text TEXT [--tensor NAME] [--axis input|output] [--candidates K]\n" ++
+                "         [--goal margin|entropy] [--dim N] [--max-passes N] [--out PATH] [--json]\n" ++
                 "  edit FILE --op scale|prune|rank1|project_out|merge|graft --tensor NAME --out OUT\n" ++
                 "           (merge/graft use --other FILE [--alpha F|--tensors NAMES])\n" ++
                 "  microscope FILE INPUT --out page.html\n" ++
@@ -607,6 +611,106 @@ pub fn main(init: std.process.Init) !void {
             }
             try line.appendSlice(allocator, "]\n");
             try writeOut(io, line.items);
+        }
+        return;
+    }
+
+    if (std.mem.eql(u8, cmd, "search")) {
+        const usage = "usage: wspz search FILE INPUT|--text TEXT [--tensor NAME] [--axis input|output] [--candidates K] [--goal margin|entropy] [--top-k K] [--dim N] [--max-passes N] [--out PATH] [--quant f32|q8_0|q4_k] [--json]\n";
+        const path = try require(args, 2, io, usage);
+        var bundle = try loadAny(io, allocator, path);
+        defer bundle.deinit();
+        const input: []f32 = if (flagValue(args, "--text")) |text| blk: {
+            if (!transformer.isTransformer(&bundle)) {
+                try writeErr(io, "search --text is only supported for transformer models\n");
+                std.process.exit(2);
+            }
+            const ids = tokenizer_mod.encode(allocator, &bundle, text) catch |err| {
+                const msg = try std.fmt.allocPrint(allocator, "tokenizer failed: {s}\n", .{@errorName(err)});
+                try writeErr(io, msg);
+                std.process.exit(2);
+            };
+            const as_f32 = try allocator.alloc(f32, ids.len);
+            for (ids, 0..) |id, i| as_f32[i] = @floatFromInt(id);
+            break :blk as_f32;
+        } else blk: {
+            const input_text = try require(args, 3, io, usage);
+            const values = try parseVector(allocator, input_text);
+            if (transformer.isTransformer(&bundle)) {
+                for (values) |value| {
+                    if (value < 0 or value != @floor(value)) {
+                        try writeErr(io, "transformer search expects integer token ids\n");
+                        std.process.exit(2);
+                    }
+                }
+            }
+            break :blk values;
+        };
+        const goal = search_mod.parseGoal(flagValue(args, "--goal") orelse "margin") catch {
+            try writeErr(io, "invalid --goal (expected margin or entropy)\n");
+            std.process.exit(2);
+        };
+        const axis = search_mod.parseAxis(flagValue(args, "--axis") orelse "input") catch {
+            try writeErr(io, "invalid --axis (expected input or output)\n");
+            std.process.exit(2);
+        };
+        var result = search_mod.run(allocator, &bundle, .{
+            .input = input,
+            .tensor = flagValue(args, "--tensor") orelse "",
+            .axis = axis,
+            .candidates = if (flagValue(args, "--candidates")) |v| try std.fmt.parseInt(usize, v, 10) else 3,
+            .goal = goal,
+            .top_k = if (flagValue(args, "--top-k")) |v| try std.fmt.parseInt(usize, v, 10) else 2,
+            .dim = if (flagValue(args, "--dim")) |v| try std.fmt.parseInt(usize, v, 10) else 64,
+            .max_passes = if (flagValue(args, "--max-passes")) |v| try std.fmt.parseInt(usize, v, 10) else null,
+        }) catch |err| {
+            const msg = try std.fmt.allocPrint(allocator, "search failed: {s}\n", .{@errorName(err)});
+            try writeErr(io, msg);
+            std.process.exit(2);
+        };
+        if (flagValue(args, "--out")) |out_path| {
+            const best = result.candidates[result.best_index];
+            const tensor = bundle.get(result.tensor) orelse {
+                try writeErr(io, "target tensor missing after search\n");
+                std.process.exit(2);
+            };
+            _ = search_mod.applyProjectOut(allocator, tensor, result.axis, best.direction) catch |err| {
+                const msg = try std.fmt.allocPrint(allocator, "search apply failed: {s}\n", .{@errorName(err)});
+                try writeErr(io, msg);
+                std.process.exit(2);
+            };
+            const fp_out = try bundle.fingerprintHex(allocator);
+            if (std.mem.endsWith(u8, out_path, ".gguf")) {
+                const quant: gguf.Quant = if (flagValue(args, "--quant")) |value|
+                    (if (std.mem.eql(u8, value, "q8_0"))
+                        .q8_0
+                    else if (std.mem.eql(u8, value, "q4_k"))
+                        .q4_k
+                    else
+                        .f32)
+                else
+                    .f32;
+                var tensors = try allocator.alloc(gguf.WriteTensor, bundle.tensors.items.len);
+                for (bundle.tensors.items, 0..) |t, i| tensors[i] = .{ .name = t.name, .shape = t.shape, .values = t.values };
+                try gguf.writeBundle(allocator, tensors, out_path, io, bundle.architecture orelse "llama", &bundle.meta, quant);
+                const manifest_path = try std.fmt.allocPrint(allocator, "{s}.manifest.json", .{out_path});
+                const manifest = try std.fmt.allocPrint(
+                    allocator,
+                    "{{\"tool\":\"wspz\",\"operator\":\"project_out\",\"tensor\":\"{s}\",\"search\":{{\"goal\":\"{s}\",\"rank\":{d},\"singular_value\":{d},\"improvement\":{d},\"passes_used\":{d}}},\"result\":{{\"fingerprint\":\"{s}\"}},\"verification\":{{\"status\":\"not_run\",\"note\":\"Single-input intervention effect; verify with a behavioral panel before trusting.\"}}}}\n",
+                    .{ result.tensor, search_mod.goalName(result.goal), best.rank, best.singular_value, best.improvement, result.passes_used, fp_out },
+                );
+                try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = manifest_path, .data = manifest });
+            } else {
+                try wsp.writeBundle(io, allocator, &bundle, out_path);
+            }
+            result.out_path = out_path;
+        }
+        if (hasFlag(args, "--json")) {
+            const text = try search_mod.renderJson(allocator, result);
+            try writeOut(io, text);
+        } else {
+            const text = try search_mod.renderText(allocator, result);
+            try writeOut(io, text);
         }
         return;
     }

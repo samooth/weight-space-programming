@@ -249,6 +249,98 @@ grep -q 'directions=2' /tmp/opencode/parity_jspace.txt
 grep -q ' 2: singular=' /tmp/opencode/parity_jspace.txt
 echo "jspace top-k OK"
 
+echo "== search: jspace -> project_out -> bounded probe =="
+(cd "$ROOT" && "$WSPZ" search tools/examples/tiny_loop_mlp.json "1,0,-1" --candidates 3 --max-passes 9 --out /tmp/opencode/parity_search_loop.json --json > /tmp/opencode/parity_search_loop_report.json)
+ROOT="$ROOT" "$PY" - <<'PY'
+import json, os, sys
+sys.path.insert(0, os.path.join(os.environ['ROOT'], 'tools'))
+from wsp.io import load_bundle
+from wsp.probe import probe_bundle
+report = json.load(open('/tmp/opencode/parity_search_loop_report.json'))
+base = report['base']
+assert base['predicted'] == 1 and base['margin'] < 1e-4, base
+assert report['search']['jspace']['shape'] == [2, 3], report['search']['jspace']
+budget = report['search']['budget']
+assert budget == {'max_passes': 9, 'passes_used': 9, 'jspace_passes': 7, 'probe_passes': 2}, budget
+assert len(report['search']['candidates']) == 1
+cand = report['search']['candidates'][0]
+assert report['search']['best']['rank'] == 1
+assert report['search']['best']['improvement'] > 0.5, report['search']['best']
+assert report['verification']['status'] == 'not_run'
+bundle = load_bundle('/tmp/opencode/parity_search_loop.json')
+assert bundle.fingerprint() == report['search']['best']['fingerprint']
+res = probe_bundle(bundle, [1.0, 0.0, -1.0], capture=['behavior'], top_k=2, use_cache=False, max_passes=1)
+assert res.behavior['predicted'] == cand['predicted']
+assert abs(res.behavior['margin'] - cand['margin']) < 1e-6, (res.behavior['margin'], cand['margin'])
+assert abs(res.behavior['entropy'] - cand['entropy']) < 1e-6
+print(f"search margin OK (base margin {base['margin']:.2e} -> {cand['margin']:.6f}, entropy {cand['entropy']:.6f})")
+PY
+
+echo "== search: entropy goal + budget =="
+(cd "$ROOT" && "$WSPZ" search tools/examples/tiny_loop_mlp.json "1,0,-1" --goal entropy --candidates 2 --max-passes 9 --json > /tmp/opencode/parity_search_entropy.json)
+"$PY" - <<'PY'
+import json
+r = json.load(open('/tmp/opencode/parity_search_entropy.json'))
+assert r['search']['goal'] == 'entropy'
+cand = r['search']['candidates'][0]
+assert cand['improvement'] > 0.03, cand
+assert cand['entropy'] < r['base']['entropy']
+assert r['search']['budget']['passes_used'] == 9
+print(f"search entropy OK (base entropy {r['base']['entropy']:.6f} -> {cand['entropy']:.6f})")
+PY
+if (cd "$ROOT" && "$WSPZ" search tools/examples/tiny_loop_mlp.json "1,0,-1" --max-passes 8 > /tmp/opencode/parity_search_budget.txt 2>&1); then
+  echo "search budget check failed: command exited 0" >&2
+  exit 1
+fi
+grep -q 'BudgetExceeded' /tmp/opencode/parity_search_budget.txt
+echo "search budget OK"
+
+echo "== search: transformer + JSON metadata + GGUF output =="
+(cd "$ROOT" && "$WSPZ" search tools/examples/tiny_llama.json "1,2,3" --dim 8 --candidates 2 --max-passes 20 --out /tmp/opencode/parity_search_llama.json --json > /tmp/opencode/parity_search_llama_report.json)
+(cd "$ROOT" && "$WSPZ" probe /tmp/opencode/parity_search_llama.json "1,2,3" --top-k 2 --json > /tmp/opencode/parity_search_llama_probe.json)
+(cd "$ROOT" && "$WSPZ" search tools/examples/tiny_loop_mlp.json "1,0,-1" --max-passes 9 --out /tmp/opencode/parity_search_loop.gguf --quant f32 --json > /tmp/opencode/parity_search_gguf.json)
+(cd "$ROOT" && "$WSPZ" probe /tmp/opencode/parity_search_loop.gguf "1,0,-1" --top-k 2 --json > /tmp/opencode/parity_search_gguf_probe.json)
+"$PY" - <<'PY'
+import json
+r = json.load(open('/tmp/opencode/parity_search_llama_report.json'))
+p = json.load(open('/tmp/opencode/parity_search_llama_probe.json'))
+assert r['search']['jspace']['shape'] == [8, 8], r['search']['jspace']
+assert r['search']['budget'] == {'max_passes': 20, 'passes_used': 20, 'jspace_passes': 17, 'probe_passes': 3}, r['search']['budget']
+assert len(r['search']['candidates']) == 2
+best = r['search']['best']
+cand = next(c for c in r['search']['candidates'] if c['rank'] == best['rank'])
+assert best['improvement'] > 0, best
+assert p['predicted'] == cand['predicted']
+assert abs(p['margin'] - cand['margin']) < 1e-6, (p['margin'], cand['margin'])
+assert abs(p['entropy'] - cand['entropy']) < 1e-6
+assert json.load(open('/tmp/opencode/parity_search_llama.json'))['metadata']['n_head'] == 2
+print(f"search transformer OK (best rank {best['rank']}, margin {cand['margin']:.6f})")
+
+g = json.load(open('/tmp/opencode/parity_search_gguf.json'))
+m = json.load(open('/tmp/opencode/parity_search_loop.gguf.manifest.json'))
+gp = json.load(open('/tmp/opencode/parity_search_gguf_probe.json'))
+assert m['operator'] == 'project_out' and m['tensor'] == 'layer1.weight'
+assert m['search']['goal'] == 'margin' and m['search']['rank'] == 1
+assert m['result']['fingerprint'] == g['search']['best']['fingerprint']
+assert m['verification']['status'] == 'not_run'
+gcand = g['search']['candidates'][0]
+assert gp['predicted'] == 1
+assert abs(gp['margin'] - gcand['margin']) < 1e-6, (gp['margin'], gcand['margin'])
+print('search GGUF + manifest OK')
+PY
+
+echo "== search: bench search suite =="
+(cd "$ROOT" && "$WSPZ" bench --tasks tools/cases/search_suite.json --json > /tmp/opencode/parity_search_bench.json)
+"$PY" - <<'PY'
+import json
+r = json.load(open('/tmp/opencode/parity_search_bench.json'))
+s = r['summary']
+assert s['tasks'] == 3 and s['passed'] == 3 and s['failed'] == 0 and s['errors'] == 0, s
+assert s['checks'] == 14 and s['checks_passed'] == 14, s
+assert all(t['status'] == 'pass' for t in r['trials'])
+print('search bench suite OK (3/3 tasks, 14/14 checks)')
+PY
+
 echo "== Z5: microscope activations + logit lens =="
 (cd "$ROOT" && "$WSPZ" microscope tools/examples/tiny_llama.json "1,2,3" --out /tmp/opencode/parity_lens.html --template tools/wsp/templates/microscope.html --capture behavior,logits,activations,logit_lens --top-k 3 --max-passes 1 >/dev/null)
 "$PY" - <<'PY'

@@ -8,6 +8,7 @@
 const std = @import("std");
 const wsp = @import("wsp.zig");
 const transformer = @import("transformer.zig");
+const search_mod = @import("search.zig");
 
 pub const VERSION = "0.1.0";
 
@@ -64,6 +65,12 @@ pub const Task = struct {
     max_passes: ?usize = null,
     hidden: bool = false,
     description: []const u8 = "",
+    // Search-task parameters (kind == "search").
+    goal: []const u8 = "margin",
+    tensor: []const u8 = "",
+    axis: []const u8 = "input",
+    candidates: usize = 3,
+    dim: usize = 64,
 };
 
 pub const CheckResult = struct {
@@ -201,6 +208,32 @@ fn parseTask(allocator: std.mem.Allocator, io: std.Io, root: ?[]const u8, item: 
         }
     }
 
+    var goal: []const u8 = "margin";
+    var tensor_name: []const u8 = "";
+    var axis: []const u8 = "input";
+    var candidates: usize = 3;
+    var dim: usize = 64;
+    if (obj.get("parameters")) |params_value| {
+        if (params_value == .object) {
+            const params = params_value.object;
+            if (params.get("goal")) |value| {
+                if (value == .string) goal = try allocator.dupe(u8, value.string);
+            }
+            if (params.get("tensor")) |value| {
+                if (value == .string) tensor_name = try allocator.dupe(u8, value.string);
+            }
+            if (params.get("axis")) |value| {
+                if (value == .string) axis = try allocator.dupe(u8, value.string);
+            }
+            if (params.get("candidates")) |value| {
+                if (value == .integer and value.integer > 0) candidates = @intCast(value.integer);
+            }
+            if (params.get("dim")) |value| {
+                if (value == .integer and value.integer > 0) dim = @intCast(value.integer);
+            }
+        }
+    }
+
     return .{
         .id = try allocator.dupe(u8, switch (id_value) {
             .string => |text| text,
@@ -227,6 +260,11 @@ fn parseTask(allocator: std.mem.Allocator, io: std.Io, root: ?[]const u8, item: 
             .string => |text| try allocator.dupe(u8, text),
             else => "",
         } else "",
+        .goal = goal,
+        .tensor = tensor_name,
+        .axis = axis,
+        .candidates = candidates,
+        .dim = dim,
     };
 }
 
@@ -267,7 +305,7 @@ fn observe(
     task: Task,
 ) ![]Observation {
     var observations = std.ArrayList(Observation).empty;
-    var bundle = try wsp.loadBundle(io, allocator, task.base);
+    var bundle = try wsp.loadAny(io, allocator, task.base);
     defer bundle.deinit();
     const base_fp = try bundle.fingerprintHex(allocator);
     try observations.append(allocator, .{ .name = "base_fingerprint", .value = .{ .string = base_fp } });
@@ -318,6 +356,36 @@ fn observe(
         try observations.append(allocator, .{ .name = "output_dim", .value = .{ .number = @floatFromInt(result.logits.len) } });
         try observations.append(allocator, .{ .name = "passes_used", .value = .{ .number = @floatFromInt(result.passes) } });
         try observations.append(allocator, .{ .name = "tokens_used", .value = .{ .number = @floatFromInt(result.tokens) } });
+    } else if (std.mem.eql(u8, task.kind, "search")) {
+        if (task.input.len == 0) return error.MissingInput;
+        const goal = search_mod.parseGoal(task.goal) catch return error.InvalidGoal;
+        const axis = search_mod.parseAxis(task.axis) catch return error.InvalidAxis;
+        const result = try search_mod.run(allocator, &bundle, .{
+            .input = task.input,
+            .tensor = task.tensor,
+            .axis = axis,
+            .candidates = task.candidates,
+            .goal = goal,
+            .top_k = task.top_k,
+            .dim = task.dim,
+            .max_passes = task.max_passes,
+        });
+        const best = result.candidates[result.best_index];
+        try observations.append(allocator, .{ .name = "goal", .value = .{ .string = search_mod.goalName(goal) } });
+        try observations.append(allocator, .{ .name = "candidates", .value = .{ .number = @floatFromInt(result.candidates.len) } });
+        try observations.append(allocator, .{ .name = "passes_used", .value = .{ .number = @floatFromInt(result.passes_used) } });
+        try observations.append(allocator, .{ .name = "base_margin", .value = .{ .number = result.base.margin } });
+        try observations.append(allocator, .{ .name = "base_entropy", .value = .{ .number = result.base.entropy } });
+        try observations.append(allocator, .{ .name = "base_predicted", .value = .{ .number = @floatFromInt(result.base.predicted) } });
+        try observations.append(allocator, .{ .name = "best_rank", .value = .{ .number = @floatFromInt(best.rank) } });
+        try observations.append(allocator, .{ .name = "best_singular_value", .value = .{ .number = best.singular_value } });
+        try observations.append(allocator, .{ .name = "best_margin", .value = .{ .number = best.margin } });
+        try observations.append(allocator, .{ .name = "best_entropy", .value = .{ .number = best.entropy } });
+        try observations.append(allocator, .{ .name = "best_predicted", .value = .{ .number = @floatFromInt(best.predicted) } });
+        try observations.append(allocator, .{ .name = "best_improvement", .value = .{ .number = best.improvement } });
+        try observations.append(allocator, .{ .name = "best_changed_params", .value = .{ .number = @floatFromInt(best.changed_params) } });
+        try observations.append(allocator, .{ .name = "best_fingerprint", .value = .{ .string = result.best_fingerprint } });
+        try observations.append(allocator, .{ .name = "improved", .value = .{ .boolean = best.improvement > 0 } });
     } else {
         return error.UnsupportedTaskKind;
     }
@@ -639,4 +707,29 @@ test "parse a task suite" {
     try std.testing.expectEqual(@as(?usize, 2), tasks[0].max_passes);
     try std.testing.expectEqual(@as(usize, 2), tasks[0].checks.len);
     try std.testing.expect(tasks[0].checks[1].hidden);
+}
+
+test "parse a search task suite" {
+    const allocator = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const raw =
+        \\{"tasks":[{"id":"s1","kind":"search","base":"model.json","input":[1,0,-1],
+        \\"budget":{"top_k":2,"max_passes":9},
+        \\"parameters":{"goal":"entropy","tensor":"layer1.weight","axis":"input","candidates":2,"dim":4},
+        \\"checks":[{"name":"improved","expected":true}]}]}
+    ;
+    var parsed = try std.json.parseFromSlice(std.json.Value, a, raw, .{});
+    defer parsed.deinit();
+    const tasks = try parseTasks(a, std.testing.io, parsed.value, null);
+    try std.testing.expectEqual(@as(usize, 1), tasks.len);
+    try std.testing.expectEqualStrings("search", tasks[0].kind);
+    try std.testing.expectEqualStrings("entropy", tasks[0].goal);
+    try std.testing.expectEqualStrings("layer1.weight", tasks[0].tensor);
+    try std.testing.expectEqualStrings("input", tasks[0].axis);
+    try std.testing.expectEqual(@as(usize, 2), tasks[0].candidates);
+    try std.testing.expectEqual(@as(usize, 4), tasks[0].dim);
+    try std.testing.expectEqual(@as(?usize, 9), tasks[0].max_passes);
+    try std.testing.expectEqual(@as(usize, 2), tasks[0].top_k);
 }

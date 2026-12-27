@@ -1,7 +1,7 @@
 # TODO — WSP
 
 Estado: `main` estable (Python, 182 tests) · `zig-native` experimental (motor Zig,
-45 tests + paridad). Última actualización: 2026-12-27.
+52 tests + paridad). Última actualización: 2026-12-27.
 
 Historial completado (v0.5.0): safetensors fragmentados/HF checkpoints, `bench`,
 MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutorial,
@@ -32,7 +32,7 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 - [x] `serve` en Zig (HTTP + SSE + CSRF + allowlist + `/api/microscope`).
 - [ ] Batching / varias secuencias.
 - [ ] MoE y arquitecturas híbridas (Qwen3.5, DeepSeek).
-- [ ] Búsqueda de dirección para edits (jspace → medir con bench).
+- [x] Búsqueda de dirección para edits (jspace → medir con bench): `wspz search`.
 
 ## Toolbench Python (`main`)
 

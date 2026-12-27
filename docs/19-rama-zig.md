@@ -1,7 +1,7 @@
 # Rama `zig-native`: WSP sin PyTorch ni transformers
 
 Branch creada: **`zig-native`** (desde `main`). Estado: **Z1–Z5 implementados**.
-Verificación: `zig build test` (45 tests) y `bash zig/tests/parity.sh` (todas las
+Verificación: `zig build test` (52 tests) y `bash zig/tests/parity.sh` (todas las
 comparaciones contra el oráculo Python pasan).
 
 ## 1. Objetivo
@@ -51,20 +51,28 @@ siendo una dependencia Zig, nunca Python.
 zig/
   build.zig
   build.zig.zon            # sin dependencias
+  NOTICE.md                # atribución de módulos portados de zig-ai (MIT)
   src/
     main.zig               # CLI wspz
-    gguf_loader.zig        # de zig-ai/src/loader
-    tensor.zig             # de zig-ai/src/tensor.zig
-    stats.zig              # normas, media, std, sparsity
-    hash.zig               # SHA-256 por tensor (fingerprint)
-    diff.zig               # changed_params, delta_norm, top_tensors
-    edit.zig               # scale, prune, rank1, project_out
-    probe.zig              # forward + hooks + budget
+    wsp.zig                # bundles JSON/GGUF, fingerprint SHA-256, metadata
+    gguf.zig               # lector/escritor GGUF v2/v3, puente de datos
+    dequant.zig            # dequantizadores GGML (F32/F16/BF16/Q4_K/Q8_0/...)
+    quantize.zig           # cuantización Q8_0 / Q4_K al escribir
+    matmul.zig             # matmul vectorizado portable (@Vector)
+    transformer.zig        # forward, RoPE/RMSNorm/SwiGLU/GQA, KV cache, muestreo, jspace
+    tokenizer.zig          # adaptador de vocabulario GGUF
+    tokenizer/             # BPE byte-level + pre-tokenización Unicode
+    probe.zig              # forward MLP, softmax, comportamiento, Jacobiano
     hooks.zig              # WspHooks: on_logits/on_hidden/on_attention
-    jspace.zig             # Jacobiano por diferencias finitas
-    json_out.zig           # esquemas compatibles con el HTML actual
-  vendor/zig-ai/           # copia MIT con atribución de módulos usados
-  tests/                   # fixtures generadas por el oráculo Python
+    microscope.zig         # payload del microscopio + A/B
+    ab_page.zig            # página HTML A/B de generación
+    bench.zig              # suites JSON (diff/probe/search), score y reporte
+    search.zig             # búsqueda de dirección project_out acotada
+    mcp.zig                # servidor MCP stdio JSON-RPC
+    serve.zig              # workbench HTTP localhost + SSE
+    safe_path.zig          # allowlist de rutas
+    tests.zig              # runner de tests unitarios
+  tests/                   # paridad con Python + smoke tests
 ```
 
 ## 4. Comandos `wspz` (misma interfaz, motor Zig)
@@ -78,7 +86,10 @@ zig/
 | `wspz audit --against published.json` | reconciliación por tensor (SHA-256) |
 | `wspz probe --max-passes N` | logits, top-k, entropía, margen, presupuesto |
 | `wspz jspace --suggest N` | direcciones de máxima sensibilidad |
+| `wspz search` | jspace → `project_out` → probe acotado, elige la mejor dirección |
 | `wspz microscope --out page.html` | rellena la plantilla HTML existente |
+| `wspz bench --tasks SUITE.json` | suites JSON con checks y puntuación |
+| `wspz mcp` / `wspz serve` | servidor MCP stdio y workbench HTTP localhost |
 
 ## 5. Compatibilidad con la rama Python
 
@@ -109,7 +120,8 @@ CPU primero; CUDA/Vulkan son opcionales y se activan por `--backend`.
 - **Cuantización**: comparar siempre contra la versión f32 de referencia.
 - **Hooks insuficientes**: `MetricHooks` solo da métricas; se añade `WspHooks`
   propio para capturar logits/estados sin alterar el engine registrado.
-- **Atribución**: `vendor/zig-ai/` mantiene licencia MIT y créditos en `NOTICE.md`.
+- **Atribución**: los módulos portados de `zig-ai` (dequantizadores y tokenizer)
+  mantienen licencia MIT y créditos en `NOTICE.md`.
 - **Sin entrenamiento**: la rama solo lee, edita y ejecuta; ningún gradiente
   usado para optimizar, solo análisis (Jacobiano) como en `main`.
 
@@ -150,7 +162,13 @@ generate FILE (--ids IDS|--text TEXT) [-n N] [--temperature T]
          [--top-k-sample K] [--seed S] [--compare OTHER] [--out PAGE]
 edit FILE --op scale|prune|rank1|project_out|merge|graft --tensor NAME --out OUT
 jspace FILE INPUT --suggest N
+search FILE INPUT|--text TEXT [--tensor NAME] [--axis input|output]
+       [--candidates K] [--goal margin|entropy] [--dim N] [--max-passes N]
+       [--out PATH] [--quant f32|q8_0|q4_k] [--json]
 microscope FILE INPUT [--compare OTHER] --out page.html
+bench [--tasks SUITE.json] [--reveal-hidden] [--json]
+mcp --allow-root DIR     # servidor MCP stdio JSON-RPC
+serve --allow-root DIR [--port P]  # workbench HTTP localhost
 ```
 
 Cualquier comando que reciba un modelo acepta `.gguf` o el JSON del bundle WSP.
@@ -208,8 +226,9 @@ Muestreo opcional con `--temperature`, `--top-k-sample`, `--top-p`, `--min-p`,
 `--repetition-penalty` y `--seed` (PRNG SplitMix64 determinista); sin ellos el
 modo es greedy. `edit --out *.gguf`
 conserva la metadata de arquitectura (`n_head`, `n_head_kv`, `n_ctx`,
-`rope_theta`, `rms_eps`...), necesaria para que el modelo editado siga
-funcionando.
+`rope_theta`, `rms_eps`, `head_dim`...), necesaria para que el modelo editado
+siga funcionando; la salida JSON de `edit` y `search` conserva las claves
+numéricas de metadata (`META_KEYS`).
 
 Rendimiento: matmul vectorizado portable (`matmul.zig`, `@Vector` de 8 carriles).
 La generación A/B de 16 tokens baja de 18,5 s (Debug) a 3,8 s (ReleaseFast),
@@ -249,9 +268,25 @@ las coordenadas exploradas (por defecto 64; `passes = 1 + 2*N`) y direcciones de
 máxima sensibilidad por iteración de potencias. Verificado en tiny_llama
 (shape [8,8], 17 pasadas) y en SmolLM2.
 
-`bench` portado a Zig (`bench.zig`): suites JSON (diff/probe), checks ocultos,
-puntuación y registro JSON. Paridad con el runner Python verificada
-(4/4 tareas, 7/7 checks).
+`search` en Zig (`search.zig`): búsqueda determinista de dirección para edits.
+Mide el base con 1 pasada acotada, obtiene direcciones de sensibilidad con el
+mismo Jacobiano que `jspace` (MLP: `1 + 2*cols` pasadas; transformer:
+`1 + 2*min(dim, n_embd)`), aplica en memoria `project_out` sobre `--tensor`
+(por defecto `layer1.weight` en MLP y `tok_emb.weight`/`token_embd.weight` en
+transformer) para cada candidata, mide con `probe` acotado y elige la mayor
+mejora (`--goal margin` maximiza margen; `--goal entropy` minimiza entropía).
+`--max-passes` cubre el total (`base + jspace + candidatas`) y falla con
+`BudgetExceeded` si no cabe; los empates los gana la candidata de mayor valor
+singular. `--out` escribe el mejor edit (JSON con metadata o GGUF +
+`.manifest.json` con `verification.status = not_run`). Verificado en
+`tiny_loop_mlp` (margen `2.98e-8` → `0.588325`, entropía `0.693147` →
+`0.651684`, 9 pasadas) y `tiny_llama` (jacobiano [8,8], 17 pasadas); la suite
+`tools/cases/search_suite.json` pasa 3/3 tareas y 14/14 checks.
+
+`bench` portado a Zig (`bench.zig`): suites JSON (diff/probe/search), checks
+ocultos, puntuación y registro JSON. Paridad con el runner Python verificada
+(4/4 tareas, 7/7 checks); la suite de búsqueda se valida aparte en
+`zig/tests/parity.sh` (3/3 tareas, 14/14 checks).
 
 MCP en Zig (`mcp.zig`): servidor stdio JSON-RPC con `initialize`, `tools/list`,
 `tools/call` y `ping`, allowlist de rutas (`--allow-root`, `--allow-any`) y
@@ -267,6 +302,9 @@ Se evaluó `httpx.zig` (fork del usuario) para `serve`, pero su dependencia
 transitiva `treesitter` no compila en Zig 0.17 (`b.args` eliminado), así que se
 usó la stdlib y el core sigue sin dependencias.
 
-Limitaciones restantes: no hay
-`serve`/MCP/bench en Zig; `jspace` solo acepta entradas densas (MLP); head_dim
-debe ser `hidden / n_head`; los tipos IQ/TQ no están soportados.
+Limitaciones restantes: los tipos IQ/TQ no están soportados; `jspace` en
+transformer explora las primeras `--dim` coordenadas del embedding del último
+token y topa con 8 logits; `search` solo aplica `project_out` sobre un tensor
+2-D y evalúa una única entrada; no hay batching ni arquitecturas MoE/híbridas;
+otros detalles de Gemma (escalado de embeddings, GeGLU, ventana deslizante)
+siguen pendientes.

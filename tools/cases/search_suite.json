@@ -1,0 +1,64 @@
+{
+  "tasks": [
+    {
+      "id": "search-loop-margin",
+      "kind": "search",
+      "base": "../examples/tiny_loop_mlp.json",
+      "input": [1.0, 0.0, -1.0],
+      "description": "Find the top jspace direction whose project_out edit breaks the loop tie (margin).",
+      "budget": {"top_k": 2, "max_passes": 9},
+      "parameters": {
+        "goal": "margin",
+        "tensor": "layer1.weight",
+        "axis": "input",
+        "candidates": 3
+      },
+      "checks": [
+        {"name": "improved", "expected": true},
+        {"name": "best_rank", "expected": 1},
+        {"name": "candidates", "expected": 1},
+        {"name": "passes_used", "expected": 9},
+        {"name": "best_changed_params", "expected": 12},
+        {"name": "goal", "expected": "margin"}
+      ]
+    },
+    {
+      "id": "search-loop-entropy",
+      "kind": "search",
+      "base": "../examples/tiny_loop_mlp.json",
+      "input": [1.0, 0.0, -1.0],
+      "description": "Same bounded search ranked by entropy reduction.",
+      "budget": {"top_k": 2, "max_passes": 9},
+      "parameters": {
+        "goal": "entropy",
+        "candidates": 2
+      },
+      "checks": [
+        {"name": "improved", "expected": true},
+        {"name": "best_rank", "expected": 1},
+        {"name": "passes_used", "expected": 9},
+        {"name": "goal", "expected": "entropy"}
+      ]
+    },
+    {
+      "id": "search-transformer-embedding",
+      "kind": "search",
+      "base": "../examples/tiny_llama.json",
+      "input": [1, 2, 3],
+      "description": "Search project_out directions on token embeddings using a bounded embedding Jacobian.",
+      "budget": {"top_k": 2, "max_passes": 21},
+      "parameters": {
+        "goal": "margin",
+        "axis": "input",
+        "candidates": 3,
+        "dim": 8
+      },
+      "checks": [
+        {"name": "improved", "expected": true},
+        {"name": "candidates", "expected": 3},
+        {"name": "passes_used", "expected": 21},
+        {"name": "best_predicted", "expected": 4}
+      ]
+    }
+  ]
+}
