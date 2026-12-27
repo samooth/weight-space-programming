@@ -8,7 +8,19 @@ const Sha256 = std.crypto.hash.sha2.Sha256;
 
 /// Metadata keys kept in memory (static strings so the map never owns keys).
 pub const META_KEYS = [_][]const u8{
-    "n_head", "n_head_kv", "n_ctx", "n_layer", "n_embd", "n_ff", "vocab_size", "rope_theta", "rms_eps", "head_dim",
+    "n_head",
+    "n_head_kv",
+    "n_ctx",
+    "n_layer",
+    "n_embd",
+    "n_ff",
+    "vocab_size",
+    "rope_theta",
+    "rms_eps",
+    "head_dim",
+    "expert_count",
+    "expert_used_count",
+    "expert_ff",
 };
 
 pub const Tensor = struct {
@@ -248,6 +260,9 @@ pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bun
         .{ .gguf = "rope.freq_base", .wsp = "rope_theta" },
         .{ .gguf = "attention.layer_norm_rms_epsilon", .wsp = "rms_eps" },
         .{ .gguf = "attention.key_length", .wsp = "head_dim" },
+        .{ .gguf = "expert_count", .wsp = "expert_count" },
+        .{ .gguf = "expert_used_count", .wsp = "expert_used_count" },
+        .{ .gguf = "expert_feed_forward_length", .wsp = "expert_ff" },
     };
     for (mapping) |item| {
         const key = try std.fmt.allocPrint(allocator, "{s}.{s}", .{ arch, item.gguf });

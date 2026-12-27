@@ -241,6 +241,9 @@ fn metadataKey(wsp_key: []const u8) ?[]const u8 {
         .{ "rope_theta", "rope.freq_base" },
         .{ "rms_eps", "attention.layer_norm_rms_epsilon" },
         .{ "head_dim", "attention.key_length" },
+        .{ "expert_count", "expert_count" },
+        .{ "expert_used_count", "expert_used_count" },
+        .{ "expert_ff", "expert_feed_forward_length" },
     };
     for (pairs) |pair| {
         if (std.mem.eql(u8, wsp_key, pair[0])) return pair[1];
