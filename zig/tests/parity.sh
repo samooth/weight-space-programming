@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+export ROOT
 mkdir -p /tmp/opencode
 cd "$ROOT/zig"
 
@@ -39,8 +40,8 @@ echo "gguf OK"
 
 echo "== Z1: GGUF tensor-data bridge =="
 "$PY" - <<'PY'
-import json, struct
-src = '/ai/repos/2026/Weight-Space-Programming/tools/examples/tiny_mlp.json'
+import json, os, struct
+src = os.path.join(os.environ['ROOT'], 'tools/examples/tiny_mlp.json')
 tensors = json.load(open(src))['tensors']
 def flat(x):
     if isinstance(x, list):
@@ -116,9 +117,9 @@ echo "== Z4: transformer forward parity (tiny GPT-2 from transformers) =="
 if [ -f "$ROOT/tools/examples/tiny_transformer.json" ] && [ -f "$ROOT/tools/artifacts/tiny_transformer_expected.json" ]; then
   (cd "$ROOT" && "$WSPZ" probe tools/examples/tiny_transformer.json "1,2,3" --top-k 5 --json > /tmp/opencode/parity_tf.json)
   "$PY" - <<'PY'
-import json
+import json, os
 got = json.load(open('/tmp/opencode/parity_tf.json'))
-exp = json.load(open('/ai/repos/2026/Weight-Space-Programming/tools/artifacts/tiny_transformer_expected.json'))
+exp = json.load(open(os.path.join(os.environ['ROOT'], 'tools/artifacts/tiny_transformer_expected.json')))
 assert got['predicted'] == exp['predicted'], (got['predicted'], exp['predicted'])
 worst = max(abs(a - b) for a, b in zip(got['logits'], exp['logits']))
 assert worst < 2e-5, worst
@@ -134,9 +135,9 @@ echo "== Z4: transformer forward parity (tiny Llama: RoPE + RMSNorm + SwiGLU) ==
 if [ -f "$ROOT/tools/examples/tiny_llama.json" ] && [ -f "$ROOT/tools/artifacts/tiny_llama_expected.json" ]; then
   (cd "$ROOT" && "$WSPZ" probe tools/examples/tiny_llama.json "1,2,3" --top-k 5 --json > /tmp/opencode/parity_llama.json)
   "$PY" - <<'PY'
-import json
+import json, os
 got = json.load(open('/tmp/opencode/parity_llama.json'))
-exp = json.load(open('/ai/repos/2026/Weight-Space-Programming/tools/artifacts/tiny_llama_expected.json'))
+exp = json.load(open(os.path.join(os.environ['ROOT'], 'tools/artifacts/tiny_llama_expected.json')))
 assert got['predicted'] == exp['predicted'], (got['predicted'], exp['predicted'])
 worst = max(abs(a - b) for a, b in zip(got['logits'], exp['logits']))
 assert worst < 2e-5, worst
@@ -151,10 +152,10 @@ fi
 echo "== Z4: head_dim != hidden / n_head (tiny Llama from transformers) =="
 (cd "$ROOT" && "$WSPZ" probe tools/examples/tiny_head_dim.json "1,2,3" --json > /tmp/opencode/parity_hd.json)
 "$PY" - <<'PY'
-import json
+import json, os
 import numpy as np
 got = json.load(open('/tmp/opencode/parity_hd.json'))
-exp = json.load(open('/ai/repos/2026/Weight-Space-Programming/tools/artifacts/tiny_head_dim_expected.json'))
+exp = json.load(open(os.path.join(os.environ['ROOT'], 'tools/artifacts/tiny_head_dim_expected.json')))
 worst = float(np.max(np.abs(np.array(got['logits']) - np.array(exp['logits']))))
 assert got['predicted'] == exp['predicted'], (got['predicted'], exp['predicted'])
 assert worst < 2e-5, worst
@@ -202,9 +203,9 @@ fi
 echo "== Z4: greedy generation with KV cache =="
 (cd "$ROOT" && "$WSPZ" generate tools/examples/tiny_llama.json --ids 1,2,3 -n 5 --json > /tmp/opencode/parity_gen.json)
 "$PY" - <<'PY'
-import json
+import json, os
 got = json.load(open('/tmp/opencode/parity_gen.json'))
-exp = json.load(open('/ai/repos/2026/Weight-Space-Programming/tools/artifacts/tiny_llama_expected.json'))
+exp = json.load(open(os.path.join(os.environ['ROOT'], 'tools/artifacts/tiny_llama_expected.json')))
 assert got['tokens'] == exp['greedy_tokens'], (got['tokens'], exp['greedy_tokens'])
 assert got['passes'] == 6, got['passes']          # 1 prefill + 5 decodes
 assert got['cached_tokens'] == 3, got['cached_tokens']  # prompt reused, not recomputed
