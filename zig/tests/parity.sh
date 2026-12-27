@@ -162,6 +162,18 @@ assert worst < 2e-5, worst
 print(f'head_dim parity OK (max logit diff {worst:.2e})')
 PY
 
+echo "== Z4: MoE forward parity (tiny qwen3moe: router + top-k + SwiGLU experts) =="
+(cd "$ROOT" && "$WSPZ" probe tools/examples/tiny_moe.json "1,2,0" --top-k 5 --json > /tmp/opencode/parity_moe.json)
+"$PY" - <<'PY2'
+import json, os
+got = json.load(open('/tmp/opencode/parity_moe.json'))
+exp = json.load(open(os.path.join(os.environ['ROOT'], 'tools/artifacts/tiny_moe_expected.json')))
+assert got['predicted'] == exp['predicted'], (got['predicted'], exp['predicted'])
+worst = max(abs(a - b) for a, b in zip(got['logits'], exp['logits']))
+assert worst < 2e-5, worst
+print(f'moe parity OK (max logit diff {worst:.2e})')
+PY2
+
 echo "== Z4: real-model parity (SmolLM2-135M F16 GGUF) =="
 REAL_MODEL=/jardin/models/SmolLM2-135M-Instruct-F16.gguf
 if [ -f "$REAL_MODEL" ]; then
