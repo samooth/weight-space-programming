@@ -1,0 +1,293 @@
+{
+  "experiment": "007-loop-direction",
+  "seeds": [
+    100,
+    101,
+    102,
+    103,
+    104
+  ],
+  "held_out_scales": [
+    0.9,
+    0.95,
+    1.05,
+    1.1
+  ],
+  "bootstrap": {
+    "resamples": 5000,
+    "seed": 0,
+    "confidence": 0.95
+  },
+  "search_held_out_margin_improvement": {
+    "mean": 3.039446234182526,
+    "ci95": [
+      2.770330622401127,
+      3.3031675217417726
+    ]
+  },
+  "random_held_out_margin_improvement": {
+    "mean": 0.14327226877212523,
+    "ci95": [
+      -0.003439676761627197,
+      0.38393880128860475
+    ]
+  },
+  "oracle_held_out_margin_improvement": {
+    "mean": 3.0394482135772694,
+    "ci95": [
+      2.7703332185745233,
+      3.303169655799864
+    ]
+  },
+  "search_minus_random_margin_improvement": {
+    "mean": 2.8961739654104006,
+    "ci95": [
+      2.5104853146377253,
+      3.2818626161830764
+    ]
+  },
+  "search_held_out_entropy_reduction": {
+    "mean": 0.5254934324191319,
+    "ci95": [
+      0.4907548176152224,
+      0.5562682963025672
+    ]
+  },
+  "search_side_effect_prediction_agreement": 1.0,
+  "search_changed_params": [
+    250,
+    253,
+    256
+  ],
+  "search_passes_used": [
+    19
+  ],
+  "mean_direction_alignment": 0.9999996967850926,
+  "per_seed": [
+    {
+      "seed": 100,
+      "alpha": 1.550523558073396,
+      "logit_gain": 2.227206559174604,
+      "base_probe_margin": 2.384185791015625e-07,
+      "conditions": {
+        "base": {
+          "held_out_margin_improvement": 0.0,
+          "held_out_entropy_reduction": 0.0,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 2.384185791015625e-07,
+          "probe_entropy": 0.6931471805599382
+        },
+        "search": {
+          "held_out_margin_improvement": 3.1943334371228502,
+          "held_out_entropy_reduction": 0.5468847936871915,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 3.4533336193537707,
+          "probe_entropy": 0.1370620899072494
+        },
+        "random_direction": {
+          "held_out_margin_improvement": -0.00035005807876586914,
+          "held_out_entropy_reduction": -2.1970822879829877e-05,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 0.004667997360229492,
+          "probe_entropy": 0.6931444567825529
+        },
+        "oracle": {
+          "held_out_margin_improvement": 3.1943360567092873,
+          "held_out_entropy_reduction": 0.5468850550545512,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 3.453336238861081,
+          "probe_entropy": 0.13706188166015124
+        }
+      },
+      "search_vs_random_margin_gain": 3.194683495201616,
+      "search_direction_alignment": 0.9999996207244638,
+      "search_changed_params": 256,
+      "search_passes_used": 19,
+      "search_best_rank": 1
+    },
+    {
+      "seed": 101,
+      "alpha": 1.7785414517063152,
+      "logit_gain": 1.5372722612533414,
+      "base_probe_margin": 2.384185791015625e-07,
+      "conditions": {
+        "base": {
+          "held_out_margin_improvement": 0.0,
+          "held_out_entropy_reduction": 0.0,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 2.384185791015625e-07,
+          "probe_entropy": 0.6931471805599382
+        },
+        "search": {
+          "held_out_margin_improvement": 2.5290435635317863,
+          "held_out_entropy_reduction": 0.4576678599037502,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.00044367724331095815,
+          "probe_margin": 2.7341012441135035,
+          "probe_entropy": 0.22968524320115194
+        },
+        "random_direction": {
+          "held_out_margin_improvement": 0.1248631477355957,
+          "held_out_entropy_reduction": 0.011764095496646754,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 0.32992076873779297,
+          "probe_entropy": 0.6797241348214432
+        },
+        "oracle": {
+          "held_out_margin_improvement": 2.529044806957245,
+          "held_out_entropy_reduction": 0.45766809211157566,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 7.381379951709732e-09,
+          "probe_margin": 2.734102487564087,
+          "probe_entropy": 0.22968501768778957
+        }
+      },
+      "search_vs_random_margin_gain": 2.4041804157961906,
+      "search_direction_alignment": 0.9999997726095162,
+      "search_changed_params": 250,
+      "search_passes_used": 19,
+      "search_best_rank": 1
+    },
+    {
+      "seed": 102,
+      "alpha": 1.7945535932871142,
+      "logit_gain": 1.7658186751996994,
+      "base_probe_margin": 4.76837158203125e-07,
+      "conditions": {
+        "base": {
+          "held_out_margin_improvement": 0.0,
+          "held_out_entropy_reduction": 0.0,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 4.76837158203125e-07,
+          "probe_entropy": 0.6931471805599169
+        },
+        "search": {
+          "held_out_margin_improvement": 2.9311886616473544,
+          "held_out_entropy_reduction": 0.5163148468277501,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0007030761335045099,
+          "probe_margin": 3.1688526459713557,
+          "probe_entropy": 0.16907014025367134
+        },
+        "random_direction": {
+          "held_out_margin_improvement": 0.6002724170684814,
+          "held_out_entropy_reduction": 0.07524821045814761,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 0.8379361629486084,
+          "probe_entropy": 0.6125239487759302
+        },
+        "oracle": {
+          "held_out_margin_improvement": 2.931192159652709,
+          "held_out_entropy_reduction": 0.5163152534003512,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 1.7763568394002505e-15,
+          "probe_margin": 3.168856143951416,
+          "probe_entropy": 0.16906972133148346
+        }
+      },
+      "search_vs_random_margin_gain": 2.330916244578873,
+      "search_direction_alignment": 0.9999994480781311,
+      "search_changed_params": 256,
+      "search_passes_used": 19,
+      "search_best_rank": 1
+    },
+    {
+      "seed": 103,
+      "alpha": 1.561036610903393,
+      "logit_gain": 2.4006362647181314,
+      "base_probe_margin": 2.384185791015625e-07,
+      "conditions": {
+        "base": {
+          "held_out_margin_improvement": 0.0,
+          "held_out_entropy_reduction": 0.0,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 2.384185791015625e-07,
+          "probe_entropy": 0.6931471805599382
+        },
+        "search": {
+          "held_out_margin_improvement": 3.4664186486701567,
+          "held_out_entropy_reduction": 0.5727139469992981,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0006933888071216643,
+          "probe_margin": 3.7474797019123116,
+          "probe_entropy": 0.1096229769003195
+        },
+        "random_direction": {
+          "held_out_margin_improvement": -0.002437770366668701,
+          "held_out_entropy_reduction": -6.0216049984102016e-05,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 0.03250575065612793,
+          "probe_entropy": 0.6930151200172007
+        },
+        "oracle": {
+          "held_out_margin_improvement": 3.466420054435729,
+          "held_out_entropy_reduction": 0.5727140360263268,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 8.881784197001252e-16,
+          "probe_margin": 3.747481107711792,
+          "probe_entropy": 0.1096228840025514
+        }
+      },
+      "search_vs_random_margin_gain": 3.4688564190368254,
+      "search_direction_alignment": 0.9999998124339853,
+      "search_changed_params": 256,
+      "search_passes_used": 19,
+      "search_best_rank": 1
+    },
+    {
+      "seed": 104,
+      "alpha": 1.515945095563982,
+      "logit_gain": 2.1937956075884153,
+      "base_probe_margin": 4.76837158203125e-07,
+      "conditions": {
+        "base": {
+          "held_out_margin_improvement": 0.0,
+          "held_out_entropy_reduction": 0.0,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 4.76837158203125e-07,
+          "probe_entropy": 0.6931471805599169
+        },
+        "search": {
+          "held_out_margin_improvement": 3.0762468599404826,
+          "held_out_entropy_reduction": 0.5338857146776698,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.00032276197453029454,
+          "probe_margin": 3.3256724499827897,
+          "probe_entropy": 0.15072112311840816
+        },
+        "random_direction": {
+          "held_out_margin_improvement": -0.005986392498016357,
+          "held_out_entropy_reduction": 0.00035686343742794,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 0.07981729507446289,
+          "probe_entropy": 0.692351473947951
+        },
+        "oracle": {
+          "held_out_margin_improvement": 3.0762479901313764,
+          "held_out_entropy_reduction": 0.5338858457560902,
+          "side_effect_prediction_agreement": 1.0,
+          "side_effect_max_margin_delta": 0.0,
+          "probe_margin": 3.3256735801696746,
+          "probe_entropy": 0.15072097766509496
+        }
+      },
+      "search_vs_random_margin_gain": 3.082233252438499,
+      "search_direction_alignment": 0.999999830079366,
+      "search_changed_params": 253,
+      "search_passes_used": 19,
+      "search_best_rank": 1
+    }
+  ]
+}

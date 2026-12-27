@@ -1,0 +1,35 @@
+{
+  "experiment": "007-loop-direction",
+  "description": "Local analogue of WSP Experiment 8: remove an injected loop direction from a tiny MLP with bounded jspace search.",
+  "model": {
+    "kind": "mlp",
+    "input_dim": 8,
+    "hidden": 32,
+    "outputs": 2,
+    "activation": "relu"
+  },
+  "seeds": [100, 101, 102, 103, 104],
+  "probe": {
+    "input": "1.0 * u",
+    "held_out_scales": [0.9, 0.95, 1.05, 1.1]
+  },
+  "conditions": ["base", "search", "random_direction", "oracle"],
+  "search": {
+    "goal": "margin",
+    "candidates": 3,
+    "max_passes": 19,
+    "top_k": 2
+  },
+  "metrics": [
+    "held_out_margin_improvement",
+    "held_out_entropy_reduction",
+    "side_effect_prediction_agreement",
+    "changed_params",
+    "jspace_direction_alignment"
+  ],
+  "bootstrap": {
+    "resamples": 5000,
+    "seed": 0,
+    "confidence": 0.95
+  }
+}

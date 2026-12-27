@@ -1,0 +1,92 @@
+{
+  "tool": "wsp-search",
+  "engine": "zig",
+  "version": "0.1.0",
+  "model": {
+    "source": "/ai/repos/2026/Weight-Space-Programming/experiments/007-loop-direction/artifacts/seed_104/base.json",
+    "fingerprint": "sha256:367837dc406dcfdbeaaf5a3e1ba658495a81112f18f96f0b3aeb4a2616b7dc25"
+  },
+  "input": [
+    0.23209838569164276,
+    0.23130720853805542,
+    -0.25701284408569336,
+    -0.004052639007568359,
+    0.00022211244504433125,
+    0.023711830377578735,
+    0.9012530446052551,
+    -0.11720046401023865
+  ],
+  "base": {
+    "predicted": 0,
+    "predicted_label": "0",
+    "entropy": 0.6931471805599169,
+    "margin": 4.76837158203125e-07,
+    "passes": 1,
+    "tokens": 8
+  },
+  "search": {
+    "op": "project_out",
+    "tensor": "layer1.weight",
+    "axis": "input",
+    "goal": "margin",
+    "candidates_requested": 3,
+    "jspace": {
+      "shape": [
+        2,
+        8
+      ],
+      "passes": 17
+    },
+    "budget": {
+      "max_passes": 19,
+      "passes_used": 19,
+      "jspace_passes": 17,
+      "probe_passes": 2
+    },
+    "candidates": [
+      {
+        "rank": 1,
+        "singular_value": 3.3252432908705565,
+        "direction": [
+          0.23230667412281036,
+          0.2312311828136444,
+          -0.2566845417022705,
+          -0.003943477291613817,
+          0.00035849795676767826,
+          0.023660864681005478,
+          0.9012638330459595,
+          -0.11758732795715332
+        ],
+        "margin": 3.3256724499827897,
+        "entropy": 0.15072112311840816,
+        "predicted": 1,
+        "predicted_label": "1",
+        "improvement": 3.3256719731456315,
+        "changed_params": 253,
+        "passes": 1
+      }
+    ],
+    "best": {
+      "rank": 1,
+      "singular_value": 3.3252432908705565,
+      "improvement": 3.3256719731456315,
+      "changed_params": 253,
+      "direction": [
+        0.23230667412281036,
+        0.2312311828136444,
+        -0.2566845417022705,
+        -0.003943477291613817,
+        0.00035849795676767826,
+        0.023660864681005478,
+        0.9012638330459595,
+        -0.11758732795715332
+      ],
+      "fingerprint": "sha256:09a94069987926cc88b260c05da00c95beda949501004e0fa99209f9825902a1"
+    }
+  },
+  "out": "/ai/repos/2026/Weight-Space-Programming/experiments/007-loop-direction/artifacts/seed_104/search.json",
+  "verification": {
+    "status": "not_run",
+    "note": "Single-input intervention effect with a bounded pass budget; verify with a behavioral panel before trusting this edit."
+  }
+}

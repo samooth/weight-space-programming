@@ -36,6 +36,7 @@ experiments/NNN-short-name/
 | 004 | Bug injection and repair | R3 | proposed | C2 | [004-bug-injection-repair](004-bug-injection-repair/README.md) |
 | 005 | Human pilot | R4 | proposed | C5 (pilot) | [005-human-pilot](005-human-pilot/README.md) |
 | 006 | Baseline shootout | R7 | proposed | C4 | [006-baseline-shootout](006-baseline-shootout/README.md) |
+| 007 | Loop-direction removal at tiny scale | R3 | complete | C1 | [007-loop-direction](007-loop-direction/README.md) |
 
 ---
 
@@ -50,6 +51,8 @@ experiments/NNN-short-name/
 
 ## Current priority
 
+0. **007** — local loop-direction analogue; completed at toy scale (C1), next is
+   a small real LM with a natural loop.
 1. **001** — the read baseline; everything else depends on it.
 2. **005** — the human pilot has the longest lead time; start recruitment early.
 3. **004** — the most practical and safety-relevant editing line.

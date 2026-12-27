@@ -58,3 +58,8 @@ Es un análogo didáctico, **no** una réplica del modelo Qwen3.5-0.8B: los 131.
 pesos del paper se reducen aquí a 4. La ablación mide un **efecto de
 intervención**, no prueba una explicación causal completa. Sin prueba conductual
 con controles, el manifiesto sigue en `not_run`.
+
+El experimento controlado con 5 semillas, controles aleatorios e intervalos de
+confianza vive en
+[`experiments/007-loop-direction`](../experiments/007-loop-direction/README.md)
+(claim level C1, tarea sintética).

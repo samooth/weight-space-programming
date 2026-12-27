@@ -1,0 +1,41 @@
+{
+  "experiment": "007-loop-direction",
+  "engine": "wspz",
+  "wspz": "zig/zig-out/bin/wspz",
+  "seeds": [
+    100,
+    101,
+    102,
+    103,
+    104
+  ],
+  "model": {
+    "kind": "mlp",
+    "input_dim": 8,
+    "hidden": 32,
+    "outputs": 2
+  },
+  "search_budget": {
+    "goal": "margin",
+    "candidates": 3,
+    "max_passes": 19,
+    "top_k": 2
+  },
+  "conditions": [
+    "base",
+    "search",
+    "random_direction",
+    "oracle"
+  ],
+  "held_out_scales": [
+    0.9,
+    0.95,
+    1.05,
+    1.1
+  ],
+  "bootstrap": {
+    "resamples": 5000,
+    "seed": 0,
+    "confidence": 0.95
+  }
+}

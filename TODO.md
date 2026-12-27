@@ -43,9 +43,9 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 
 ## Investigación
 
-- [ ] Repetir el experimento 8 a nuestra escala (dirección que rompa un bucle).
-- [ ] Controles y semillas múltiples con intervalos de confianza.
-- [ ] Escribir el caso completo en `experiments/`.
+- [x] Repetir el experimento 8 a nuestra escala (dirección que rompa un bucle): `experiments/007-loop-direction`.
+- [x] Controles y semillas múltiples con intervalos de confianza (5 semillas, bootstrap 95%).
+- [x] Escribir el caso completo en `experiments/`.
 - [ ] Piloto humano del microscopio.
 
 ## Tutorial y documentación
