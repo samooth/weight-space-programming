@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+mkdir -p /tmp/opencode
 cd "$ROOT/zig"
 
 PY=""

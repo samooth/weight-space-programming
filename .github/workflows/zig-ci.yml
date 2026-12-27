@@ -1,0 +1,50 @@
+name: Zig CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [zig-native]
+    paths:
+      - ".github/workflows/zig-ci.yml"
+      - "zig/**"
+      - "tools/cases/**"
+      - "tools/examples/**"
+      - "tools/wsp/**"
+  pull_request:
+    branches: [zig-native]
+    paths:
+      - ".github/workflows/zig-ci.yml"
+      - "zig/**"
+      - "tools/cases/**"
+      - "tools/examples/**"
+      - "tools/wsp/**"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        zig: ["0.16.0", "0.17.0"]
+    name: Zig ${{ matrix.zig }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ matrix.zig }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install NumPy
+        run: python -m pip install "numpy>=1.23"
+      - name: Format check
+        working-directory: zig
+        run: zig fmt --check src build.zig
+      - name: Unit tests
+        working-directory: zig
+        run: zig build test --summary all
+      - name: Parity and smoke checks
+        run: bash zig/tests/parity.sh
