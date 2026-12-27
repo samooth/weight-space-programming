@@ -244,6 +244,12 @@ fn metadataKey(wsp_key: []const u8) ?[]const u8 {
         .{ "expert_count", "expert_count" },
         .{ "expert_used_count", "expert_used_count" },
         .{ "expert_ff", "expert_feed_forward_length" },
+        .{ "ssm_inner_size", "ssm.inner_size" },
+        .{ "ssm_state_size", "ssm.state_size" },
+        .{ "ssm_time_step_rank", "ssm.time_step_rank" },
+        .{ "ssm_group_count", "ssm.group_count" },
+        .{ "ssm_d_conv", "ssm.conv_kernel" },
+        .{ "rope_dimension_count", "rope.dimension_count" },
     };
     for (pairs) |pair| {
         if (std.mem.eql(u8, wsp_key, pair[0])) return pair[1];

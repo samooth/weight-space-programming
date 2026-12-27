@@ -36,11 +36,20 @@ pub const Config = struct {
     n_expert: usize = 0,
     n_expert_used: usize = 0,
     expert_ff: usize = 0,
+    // Qwen3.5 hybrid / DeltaNet
+    ssm_d_inner: usize = 0,
+    ssm_d_state: usize = 0,
+    ssm_dt_rank: usize = 0,
+    ssm_n_group: usize = 0,
+    ssm_d_conv: usize = 0,
+    rope_dim_count: usize = 0,
 };
 
 pub fn isTransformer(bundle: *wsp.Bundle) bool {
     if (pick(bundle, "tok_emb.weight", "token_embd.weight") == null) return false;
-    return pick(bundle, "blocks.0.attn.qkv.weight", "blk.0.attn_q.weight") != null;
+    if (pick(bundle, "blocks.0.attn.qkv.weight", "blk.0.attn_qkv.weight") != null) return true;
+    if (pick(bundle, "blocks.0.attn.q.weight", "blk.0.attn_q.weight") != null) return true;
+    return false;
 }
 
 /// Look up an IR tensor name, falling back to its GGUF (llama.cpp) name.
@@ -58,9 +67,11 @@ pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
     while (true) : (n_layer += 1) {
         const fused = try std.fmt.allocPrint(allocator, "blocks.{d}.attn.qkv.weight", .{n_layer});
         defer allocator.free(fused);
+        const fused_gguf = try std.fmt.allocPrint(allocator, "blk.{d}.attn_qkv.weight", .{n_layer});
+        defer allocator.free(fused_gguf);
         const split = try std.fmt.allocPrint(allocator, "blk.{d}.attn_q.weight", .{n_layer});
         defer allocator.free(split);
-        if (bundle.get(fused) == null and bundle.get(split) == null) break;
+        if (bundle.get(fused) == null and bundle.get(fused_gguf) == null and bundle.get(split) == null) break;
     }
     if (n_layer == 0) return error.NotTransformer;
 
@@ -96,6 +107,12 @@ pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
         0;
     const rope_theta: f32 = if (bundle.meta.get("rope_theta")) |value| @floatCast(value) else 10000.0;
     const rms_eps: f32 = if (bundle.meta.get("rms_eps")) |value| @floatCast(value) else 1e-6;
+    const ssm_d_inner: usize = if (bundle.meta.get("ssm_inner_size")) |v| @intFromFloat(@max(0, v)) else 0;
+    const ssm_d_state: usize = if (bundle.meta.get("ssm_state_size")) |v| @intFromFloat(@max(0, v)) else 0;
+    const ssm_dt_rank: usize = if (bundle.meta.get("ssm_time_step_rank")) |v| @intFromFloat(@max(0, v)) else 0;
+    const ssm_n_group: usize = if (bundle.meta.get("ssm_group_count")) |v| @intFromFloat(@max(0, v)) else 0;
+    const ssm_d_conv: usize = if (bundle.meta.get("ssm_d_conv")) |v| @intFromFloat(@max(0, v)) else 0;
+    const rope_dim_count: usize = if (bundle.meta.get("rope_dimension_count")) |v| @intFromFloat(@max(0, v)) else head_dim;
     return .{
         .n_layer = n_layer,
         .n_head = heads,
@@ -110,6 +127,12 @@ pub fn inferConfig(allocator: std.mem.Allocator, bundle: *wsp.Bundle) !Config {
         .n_expert = n_expert,
         .n_expert_used = n_expert_used,
         .expert_ff = expert_ff,
+        .ssm_d_inner = ssm_d_inner,
+        .ssm_d_state = ssm_d_state,
+        .ssm_dt_rank = ssm_dt_rank,
+        .ssm_n_group = ssm_n_group,
+        .ssm_d_conv = ssm_d_conv,
+        .rope_dim_count = rope_dim_count,
     };
 }
 
@@ -153,12 +176,13 @@ fn silu(x: f32) f32 {
     return x / (1.0 + @exp(-x));
 }
 
-fn applyRope(vector: []f32, position: usize, head_dim: usize, n_heads: usize, theta: f32) void {
-    const half = head_dim / 2;
+fn applyRope(vector: []f32, position: usize, head_dim: usize, n_heads: usize, theta: f32, rope_dim_count: usize) void {
+    const rot = if (rope_dim_count == 0 or rope_dim_count > head_dim) head_dim else rope_dim_count;
+    const half = rot / 2;
     for (0..n_heads) |h| {
         const base = h * head_dim;
         for (0..half) |i| {
-            const exponent: f64 = @as(f64, @floatFromInt(2 * i)) / @as(f64, @floatFromInt(head_dim));
+            const exponent: f64 = @as(f64, @floatFromInt(2 * i)) / @as(f64, @floatFromInt(rot));
             const freq = 1.0 / std.math.pow(f64, @as(f64, theta), exponent);
             const angle = @as(f64, @floatFromInt(position)) * freq;
             const cos: f32 = @floatCast(@cos(angle));
@@ -191,6 +215,26 @@ fn applyQKNorm(vector: []f32, weight: []const f32, n_heads: usize, head_dim: usi
     }
 }
 
+pub const RouterChoice = struct {
+    layer: usize,
+    experts: [8]usize = .{ 0, 0, 0, 0, 0, 0, 0, 0 },
+    weights: [8]f32 = .{ 0, 0, 0, 0, 0, 0, 0, 0 },
+    n: usize = 0,
+};
+
+pub const RouterCapture = struct {
+    items: std.ArrayList(RouterChoice) = .empty,
+    allocator: std.mem.Allocator,
+    pub fn init(allocator: std.mem.Allocator) RouterCapture {
+        return .{ .allocator = allocator };
+    }
+    pub fn deinit(self: *RouterCapture) void {
+        self.items.deinit(self.allocator);
+    }
+};
+
+pub var active_router_capture: ?*RouterCapture = null;
+
 fn moeFfn(
     allocator: std.mem.Allocator,
     input: []const f32,
@@ -200,6 +244,8 @@ fn moeFfn(
     down_exps: *wsp.Tensor,
     config: Config,
     out: []f32,
+    layer_index: usize,
+    router_capture: ?*RouterCapture,
 ) !void {
     const n_expert = config.n_expert;
     const used = @min(@max(@as(usize, 1), config.n_expert_used), n_expert);
@@ -248,6 +294,16 @@ fn moeFfn(
         sum += v.*;
     }
     for (wts) |*v| v.* /= sum;
+
+    const cap_ptr = router_capture orelse active_router_capture;
+    if (cap_ptr) |cap| {
+        var choice = RouterChoice{ .layer = layer_index, .n = @min(used, 8) };
+        for (0..choice.n) |i| {
+            choice.experts[i] = idx[i];
+            choice.weights[i] = wts[i];
+        }
+        try cap.items.append(cap.allocator, choice);
+    }
 
     const gate_buf = try allocator.alloc(f32, ff);
     defer allocator.free(gate_buf);
@@ -298,6 +354,95 @@ fn requireAlias(
     };
     if (tensor.shape.len != 2) return error.InvalidTensorShape;
     return tensor;
+}
+
+fn l2NormHead(vec: []f32) void {
+    var sum_sq: f32 = 0;
+    for (vec) |v| sum_sq += v * v;
+    const scale = 1.0 / @sqrt(sum_sq + 1e-6);
+    for (vec) |*v| v.* *= scale;
+}
+
+fn softplus(x: f32) f32 {
+    // stable softplus
+    if (x > 20) return x;
+    return @log(1.0 + @exp(x));
+}
+
+const SsmState = struct {
+    conv: []f32, // [d_conv-1, qkv_dim]
+    s: []f32, // [n_v_heads, head_v_dim, head_v_dim]
+    n_v_heads: usize,
+    head_v_dim: usize,
+    qkv_dim: usize,
+    d_conv: usize,
+
+    fn init(allocator: std.mem.Allocator, n_v_heads: usize, head_v_dim: usize, qkv_dim: usize, d_conv: usize) !SsmState {
+        const conv = try allocator.alloc(f32, (d_conv - 1) * qkv_dim);
+        @memset(conv, 0);
+        const s = try allocator.alloc(f32, n_v_heads * head_v_dim * head_v_dim);
+        @memset(s, 0);
+        return .{ .conv = conv, .s = s, .n_v_heads = n_v_heads, .head_v_dim = head_v_dim, .qkv_dim = qkv_dim, .d_conv = d_conv };
+    }
+    fn deinit(self: *SsmState, allocator: std.mem.Allocator) void {
+        allocator.free(self.conv);
+        allocator.free(self.s);
+    }
+    fn reset(self: *SsmState) void {
+        @memset(self.conv, 0);
+        @memset(self.s, 0);
+    }
+};
+
+/// CPU Gated DeltaNet step for one token (or prefill sequence).
+/// qkv_conv_out: [N, qkv_dim] after conv+silu, gate:[N,dt_rank], beta:[N,dt_rank], z:[N,d_inner]
+/// writes attn_out [N,d_inner] (before norm*gate).
+fn deltaNetStep(
+    state: []f32, // [n_v_heads, head_v_dim, head_v_dim]
+    conv_out: []const f32,
+    gate: []const f32,
+    beta: []const f32,
+    attn_out: []f32,
+    n_tokens: usize,
+    qkv_dim: usize,
+    key_dim: usize,
+    d_inner: usize,
+    n_k_heads: usize,
+    n_v_heads: usize,
+    head_v_dim: usize,
+) void {
+    const scale = 1.0 / @sqrt(@as(f32, @floatFromInt(head_v_dim)));
+    for (0..n_tokens) |t| {
+        for (0..n_v_heads) |hv| {
+            const hk = hv % n_k_heads; // matches zig-ai 7.1b
+            const g = @exp(gate[t * n_v_heads + hv]);
+            const b = beta[t * n_v_heads + hv];
+            const q_base = t * qkv_dim + hk * head_v_dim;
+            const k_base = t * qkv_dim + key_dim + hk * head_v_dim;
+            const v_base = t * qkv_dim + 2 * key_dim + hv * head_v_dim;
+            const s_base = hv * head_v_dim * head_v_dim;
+            // S *= exp(g)
+            for (0..head_v_dim * head_v_dim) |i| state[s_base + i] *= g;
+            // d = b * (v - S^T * k)
+            var d_buf: [256]f32 = undefined;
+            for (0..head_v_dim) |j| {
+                var sk: f32 = 0;
+                for (0..head_v_dim) |i| sk += state[s_base + i * head_v_dim + j] * conv_out[k_base + i];
+                d_buf[j] = b * (conv_out[v_base + j] - sk);
+            }
+            // S += k * d^T
+            for (0..head_v_dim) |i| {
+                const kv = conv_out[k_base + i];
+                for (0..head_v_dim) |j| state[s_base + i * head_v_dim + j] += kv * d_buf[j];
+            }
+            // o = S^T * q * scale
+            for (0..head_v_dim) |j| {
+                var o: f32 = 0;
+                for (0..head_v_dim) |i| o += state[s_base + i * head_v_dim + j] * conv_out[q_base + i];
+                attn_out[t * d_inner + hv * head_v_dim + j] = o * scale;
+            }
+        }
+    }
 }
 
 /// Run the transformer and return the logits of the last token.
@@ -360,7 +505,7 @@ pub fn forwardLogitsPerturbed(
     const q_dim = config.n_head * hd;
     const kv_dim = config.n_head_kv * hd;
     const scale = 1.0 / @sqrt(@as(f32, @floatFromInt(hd)));
-    const qkv = try a.alloc(f32, q_dim + 2 * kv_dim);
+    const qkv = try a.alloc(f32, @max(q_dim * 2 + 2 * kv_dim, q_dim + 2 * kv_dim));
     const attn_out = try a.alloc(f32, d);
     const concat = try a.alloc(f32, q_dim);
     const normed = try a.alloc(f32, d);
@@ -391,15 +536,173 @@ pub fn forwardLogitsPerturbed(
         const q_name = try std.fmt.allocPrint(a, "blk.{d}.attn_q.weight", .{layer});
         const k_name = try std.fmt.allocPrint(a, "blk.{d}.attn_k.weight", .{layer});
         const v_name = try std.fmt.allocPrint(a, "blk.{d}.attn_v.weight", .{layer});
-        const qkv_w: ?*wsp.Tensor = bundle.get(qkv_name);
+        const qkv_gguf_name = try std.fmt.allocPrint(a, "blk.{d}.attn_qkv.weight", .{layer});
+        const qkv_w: ?*wsp.Tensor = pick(bundle, qkv_name, qkv_gguf_name);
         const q_w: ?*wsp.Tensor = pick(bundle, "", q_name);
         const k_w: ?*wsp.Tensor = pick(bundle, "", k_name);
         const v_w: ?*wsp.Tensor = pick(bundle, "", v_name);
         if (qkv_w == null and (q_w == null or k_w == null or v_w == null)) return error.MissingTensor;
 
+        const ln1_w = pick(bundle, ln1_w_name, try std.fmt.allocPrint(a, "blk.{d}.attn_norm.weight", .{layer})) orelse {
+            std.debug.print("missing ln1 layer {d}\n", .{layer});
+            return error.MissingTensor;
+        };
+        const ln2_w = pick(bundle, ln2_w_name, try std.fmt.allocPrint(a, "blk.{d}.ffn_norm.weight", .{layer})) orelse
+            pick(bundle, "", try std.fmt.allocPrint(a, "blk.{d}.post_attention_norm.weight", .{layer})) orelse {
+            std.debug.print("missing ln2 layer {d}\n", .{layer});
+            return error.MissingTensor;
+        };
+        const ssm_out_w = lookup(bundle, "blk.{d}.ssm_out.weight", .{layer});
+        if (ssm_out_w) |sow| {
+            // Qwen3.5 Gated DeltaNet block (full-sequence prefill path).
+            const qkv_w_ssm = lookup2(bundle, "blk.{d}.attn_qkv.weight", "blocks.{d}.attn.qkv.weight", .{layer}) orelse {
+                std.debug.print("missing ssm qkv {d}\n", .{layer});
+                return error.MissingTensor;
+            };
+            const z_w = lookup(bundle, "blk.{d}.attn_gate.weight", .{layer}) orelse {
+                std.debug.print("missing ssm z {d}\n", .{layer});
+                return error.MissingTensor;
+            };
+            const beta_w = lookup(bundle, "blk.{d}.ssm_beta.weight", .{layer}) orelse {
+                std.debug.print("missing ssm beta {d}\n", .{layer});
+                return error.MissingTensor;
+            };
+            const alpha_w = lookup(bundle, "blk.{d}.ssm_alpha.weight", .{layer}) orelse {
+                std.debug.print("missing ssm alpha {d}\n", .{layer});
+                return error.MissingTensor;
+            };
+            const dt_bias = lookup(bundle, "blk.{d}.ssm_dt.bias", .{layer}) orelse {
+                std.debug.print("missing ssm dt_bias {d}\n", .{layer});
+                return error.MissingTensor;
+            };
+            const a_w = lookup(bundle, "blk.{d}.ssm_a", .{layer}) orelse {
+                std.debug.print("missing ssm a {d}\n", .{layer});
+                return error.MissingTensor;
+            };
+            const conv1d_w = lookup(bundle, "blk.{d}.ssm_conv1d.weight", .{layer}) orelse {
+                std.debug.print("missing ssm conv1d {d}\n", .{layer});
+                return error.MissingTensor;
+            };
+            const ssm_norm_w = lookup(bundle, "blk.{d}.ssm_norm.weight", .{layer}) orelse {
+                std.debug.print("missing ssm norm {d}\n", .{layer});
+                return error.MissingTensor;
+            };
+            const d_inner = config.ssm_d_inner;
+            const d_state = config.ssm_d_state;
+            const n_k_heads = config.ssm_n_group;
+            const n_v_heads = config.ssm_dt_rank;
+            const d_conv = config.ssm_d_conv;
+            const key_dim = d_state * n_k_heads;
+            const qkv_dim_s = key_dim * 2 + d_inner;
+            const head_v_dim = d_state;
+
+            const ssm_state = try a.alloc(f32, n_v_heads * head_v_dim * head_v_dim);
+            @memset(ssm_state, 0);
+            const conv_state = try a.alloc(f32, (d_conv - 1) * qkv_dim_s);
+            @memset(conv_state, 0);
+            const qkv_buf = try a.alloc(f32, seq * qkv_dim_s);
+            const z_buf = try a.alloc(f32, seq * d_inner);
+            const beta_buf = try a.alloc(f32, seq * n_v_heads);
+            const gate_buf_s = try a.alloc(f32, seq * n_v_heads);
+            const conv_out = try a.alloc(f32, seq * qkv_dim_s);
+            const ssm_attn_out = try a.alloc(f32, seq * d_inner);
+
+            for (0..seq) |pos| {
+                const x = hidden[pos * d ..][0..d];
+                norm(x, ln1_w.values, null, normed, config.rms_eps);
+                linear(normed, qkv_w_ssm, null, qkv_buf[pos * qkv_dim_s ..][0..qkv_dim_s]);
+                linear(normed, z_w, null, z_buf[pos * d_inner ..][0..d_inner]);
+                // beta = sigmoid(ssm_beta @ x)
+                linear(normed, beta_w, null, beta_buf[pos * n_v_heads ..][0..n_v_heads]);
+                for (0..n_v_heads) |h| {
+                    const bv = &beta_buf[pos * n_v_heads + h];
+                    bv.* = 1.0 / (1.0 + @exp(-bv.*));
+                }
+                // gate = ssm_a * softplus(alpha @ x + dt_bias)
+                linear(normed, alpha_w, null, gate_buf_s[pos * n_v_heads ..][0..n_v_heads]);
+                for (0..n_v_heads) |h| {
+                    const v = gate_buf_s[pos * n_v_heads + h] + dt_bias.values[h];
+                    gate_buf_s[pos * n_v_heads + h] = a_w.values[h] * softplus(v);
+                }
+            }
+            // conv1d causal + silu
+            for (0..qkv_dim_s) |c| {
+                for (0..seq) |t| {
+                    var sumv: f32 = 0;
+                    for (0..d_conv) |k| {
+                        const src_pos_signed: isize = @as(isize, @intCast(t)) + @as(isize, @intCast(k)) - @as(isize, @intCast(d_conv - 1));
+                        const val: f32 = if (src_pos_signed < 0)
+                            conv_state[@as(usize, @intCast(src_pos_signed + @as(isize, @intCast(d_conv - 1)))) * qkv_dim_s + c]
+                        else
+                            qkv_buf[@as(usize, @intCast(src_pos_signed)) * qkv_dim_s + c];
+                        sumv += val * conv1d_w.values[c * d_conv + k]; // channel-major [qkv_dim, d_conv]
+                    }
+                    conv_out[t * qkv_dim_s + c] = silu(sumv);
+                }
+            }
+            // L2 norm Q and K per head
+            for (0..seq) |t| {
+                for (0..n_k_heads) |h| {
+                    l2NormHead(conv_out[t * qkv_dim_s + h * head_v_dim ..][0..head_v_dim]);
+                    l2NormHead(conv_out[t * qkv_dim_s + key_dim + h * head_v_dim ..][0..head_v_dim]);
+                }
+            }
+            // DeltaNet recurrence
+            deltaNetStep(ssm_state, conv_out, gate_buf_s, beta_buf, ssm_attn_out, seq, qkv_dim_s, key_dim, d_inner, n_k_heads, n_v_heads, head_v_dim);
+            // gated rmsnorm + output projection, then residual
+            for (0..seq) |pos| {
+                const x = hidden[pos * d ..][0..d];
+                // norm attn_out per v-head then * silu(z)
+                const out_vec = ssm_attn_out[pos * d_inner ..][0..d_inner];
+                const z_vec = z_buf[pos * d_inner ..][0..d_inner];
+                for (0..n_v_heads) |hv| {
+                    const base = hv * head_v_dim;
+                    // rmsnorm in place
+                    var ss: f32 = 0;
+                    for (0..head_v_dim) |i| ss += out_vec[base + i] * out_vec[base + i];
+                    const inv = 1.0 / @sqrt(ss / @as(f32, @floatFromInt(head_v_dim)) + config.rms_eps);
+                    for (0..head_v_dim) |i| {
+                        out_vec[base + i] = out_vec[base + i] * inv * ssm_norm_w.values[i] * silu(z_vec[base + i]);
+                    }
+                }
+                linear(out_vec, sow, null, attn_out[0..d]); // reuse attn_out buffer (d sized)
+                for (0..d) |i| hidden[pos * d + i] = x[i] + attn_out[i];
+            }
+
+            // FFN (same as other layers)
+            for (0..seq) |pos| {
+                const x = hidden[pos * d ..][0..d];
+                norm(x, ln2_w.values, null, normed, config.rms_eps);
+                const router_w2 = lookup(bundle, "blk.{d}.ffn_gate_inp.weight", .{layer});
+                if (router_w2) |router| {
+                    const gate_exps = lookup(bundle, "blk.{d}.ffn_gate_exps.weight", .{layer}) orelse return error.MissingTensor;
+                    const up_exps = lookup(bundle, "blk.{d}.ffn_up_exps.weight", .{layer}) orelse return error.MissingTensor;
+                    const down_exps = lookup(bundle, "blk.{d}.ffn_down_exps.weight", .{layer}) orelse return error.MissingTensor;
+                    try moeFfn(a, normed, router, gate_exps, up_exps, down_exps, config, residual, layer, null);
+                } else {
+                    const fc_w2 = try requireAlias(bundle, fc_name, "blk.{d}.ffn_up.weight", layer, a);
+                    const proj_w2 = try requireAlias(bundle, proj_name, "blk.{d}.ffn_down.weight", layer, a);
+                    const gate_name2 = try std.fmt.allocPrint(a, "blocks.{d}.mlp.gate.weight", .{layer});
+                    const gate_w2: ?*wsp.Tensor = pick(bundle, gate_name2, try std.fmt.allocPrint(a, "blk.{d}.ffn_gate.weight", .{layer}));
+                    if (gate_w2) |gate_wm| {
+                        linear(normed, gate_wm, null, gate_buf);
+                        linear(normed, fc_w2, null, mlp_hidden);
+                        for (mlp_hidden[0..config.n_ff], gate_buf[0..config.n_ff]) |*up, g| up.* = silu(g) * up.*;
+                        linear(mlp_hidden[0..config.n_ff], proj_w2, null, residual);
+                    } else {
+                        linear(normed, fc_w2, null, mlp_hidden);
+                        for (mlp_hidden[0..config.n_ff]) |*value| value.* = gelu(value.*);
+                        linear(mlp_hidden[0..config.n_ff], proj_w2, null, residual);
+                    }
+                }
+                for (0..d) |i| hidden[pos * d + i] = x[i] + residual[i];
+            }
+            hooks.hidden(.{ .layer_index = layer, .values = hidden[(seq - 1) * d ..][0..d] });
+            hooks.layer(.{ .layer_index = layer, .input_dim = d, .output_dim = d }, hidden[(seq - 1) * d ..][0..d]);
+            continue;
+        }
+
         const out_w = try requireAlias(bundle, out_name, "blk.{d}.attn_output.weight", layer, a);
-        const ln1_w = pick(bundle, ln1_w_name, try std.fmt.allocPrint(a, "blk.{d}.attn_norm.weight", .{layer})) orelse return error.MissingTensor;
-        const ln2_w = pick(bundle, ln2_w_name, try std.fmt.allocPrint(a, "blk.{d}.ffn_norm.weight", .{layer})) orelse return error.MissingTensor;
         const router_w = lookup(bundle, "blk.{d}.ffn_gate_inp.weight", .{layer});
         const fc_w = if (router_w == null) try requireAlias(bundle, fc_name, "blk.{d}.ffn_up.weight", layer, a) else null;
         const gate_name = try std.fmt.allocPrint(a, "blocks.{d}.mlp.gate.weight", .{layer});
@@ -412,16 +715,29 @@ pub fn forwardLogitsPerturbed(
         if (qkv_w) |w| {
             if (w.shape[1] != d or w.shape[0] < q_dim + 2 * kv_dim) return error.InvalidTensorShape;
         }
-        if (q_w) |w| if (w.shape[1] != d or w.shape[0] != q_dim) return error.InvalidTensorShape;
+        if (q_w) |w| if (w.shape[1] != d or (w.shape[0] != q_dim and w.shape[0] != q_dim * 2)) return error.InvalidTensorShape;
         if (k_w) |w| if (w.shape[1] != d or w.shape[0] != kv_dim) return error.InvalidTensorShape;
         if (v_w) |w| if (w.shape[1] != d or w.shape[0] != kv_dim) return error.InvalidTensorShape;
 
         @memset(attn_map, 0);
+        const q_gate_buf = try a.alloc(f32, q_dim);
+        const fused_q_gate = q_w != null and q_w.?.shape[0] == q_dim * 2;
+        const q_raw_buf = if (fused_q_gate) try a.alloc(f32, q_dim * 2) else try a.alloc(f32, 0);
         for (0..seq) |pos| {
             const x = hidden[pos * d ..][0..d];
             norm(x, ln1_w.values, if (bundle.get(ln1_b_name)) |b| b.values else null, normed, config.rms_eps);
             if (qkv_w) |w| {
                 linear(normed, w, if (bundle.get(qkv_b_name)) |b| b else null, qkv);
+            } else if (fused_q_gate) {
+                // Qwen3.5 GQA: q_proj outputs [q, gate] per head (2*head_dim each)
+                linear(normed, q_w.?, null, q_raw_buf);
+                for (0..config.n_head) |h| {
+                    const src = q_raw_buf[h * hd * 2 ..][0 .. hd * 2];
+                    @memcpy(qkv[h * hd ..][0..hd], src[0..hd]);
+                    @memcpy(q_gate_buf[h * hd ..][0..hd], src[hd .. hd * 2]);
+                }
+                linear(normed, k_w.?, null, qkv[q_dim .. q_dim + kv_dim]);
+                linear(normed, v_w.?, null, qkv[q_dim + kv_dim .. q_dim + 2 * kv_dim]);
             } else {
                 linear(normed, q_w.?, null, qkv[0..q_dim]);
                 linear(normed, k_w.?, null, qkv[q_dim .. q_dim + kv_dim]);
@@ -435,8 +751,8 @@ pub fn forwardLogitsPerturbed(
             if (lookup2(bundle, "blocks.{d}.attn.k_norm.weight", "blk.{d}.attn_k_norm.weight", .{layer})) |kn|
                 applyQKNorm(k, kn.values, config.n_head_kv, hd, config.rms_eps);
             if (!has_pos) {
-                applyRope(q, pos, hd, config.n_head, config.rope_theta);
-                applyRope(k, pos, hd, config.n_head_kv, config.rope_theta);
+                applyRope(q, pos, hd, config.n_head, config.rope_theta, config.rope_dim_count);
+                applyRope(k, pos, hd, config.n_head_kv, config.rope_theta, config.rope_dim_count);
             }
             @memcpy(keys[pos * kv_dim ..][0..kv_dim], k);
             @memcpy(values[pos * kv_dim ..][0..kv_dim], v);
@@ -466,6 +782,9 @@ pub fn forwardLogitsPerturbed(
                 }
                 for (0..pos + 1) |key_pos| attn_map[h * seq * seq + pos * seq + key_pos] = scores[key_pos];
             }
+            if (fused_q_gate) {
+                for (0..q_dim) |i| concat[i] = concat[i] * silu(q_gate_buf[i]);
+            }
             linear(concat, out_w, if (bundle.get(out_b_name)) |b| b else null, attn_out);
             for (0..d) |i| hidden[pos * d + i] = x[i] + attn_out[i];
         }
@@ -486,7 +805,7 @@ pub fn forwardLogitsPerturbed(
                 const gate_exps = lookup(bundle, "blk.{d}.ffn_gate_exps.weight", .{layer}) orelse return error.MissingTensor;
                 const up_exps = lookup(bundle, "blk.{d}.ffn_up_exps.weight", .{layer}) orelse return error.MissingTensor;
                 const down_exps = lookup(bundle, "blk.{d}.ffn_down_exps.weight", .{layer}) orelse return error.MissingTensor;
-                try moeFfn(a, normed, router, gate_exps, up_exps, down_exps, config, residual);
+                try moeFfn(a, normed, router, gate_exps, up_exps, down_exps, config, residual, layer, null);
             } else if (gate_w) |gate| {
                 // SwiGLU: down(silu(gate(x)) * up(x)).
                 linear(normed, gate, if (bundle.get(gate_b_name)) |b| b else null, gate_buf);
@@ -504,7 +823,10 @@ pub fn forwardLogitsPerturbed(
         hooks.layer(.{ .layer_index = layer, .input_dim = d, .output_dim = d }, hidden[(seq - 1) * d ..][0..d]);
     }
 
-    const ln_f_w = pick(bundle, "ln_f.weight", "output_norm.weight") orelse return error.MissingTensor;
+    const ln_f_w = pick(bundle, "ln_f.weight", "output_norm.weight") orelse {
+        std.debug.print("missing ln_f\n", .{});
+        return error.MissingTensor;
+    };
     const last = hidden[(seq - 1) * d ..][0..d];
     norm(last, ln_f_w.values, if (bundle.get("ln_f.bias")) |b| b.values else null, normed, config.rms_eps);
 
@@ -794,7 +1116,7 @@ pub fn forwardIncremental(
 
     const x = try a.alloc(f32, d);
     const normed = try a.alloc(f32, d);
-    const qkv = try a.alloc(f32, q_dim + 2 * kv_dim);
+    const qkv = try a.alloc(f32, @max(q_dim * 2 + 2 * kv_dim, q_dim + 2 * kv_dim));
     const concat = try a.alloc(f32, q_dim);
     const attn_out = try a.alloc(f32, d);
     const residual = try a.alloc(f32, d);
@@ -844,8 +1166,8 @@ pub fn forwardIncremental(
             if (lookup2(bundle, "blocks.{d}.attn.k_norm.weight", "blk.{d}.attn_k_norm.weight", .{layer})) |kn|
                 applyQKNorm(k, kn.values, config.n_head_kv, hd, config.rms_eps);
             if (pos_emb == null) {
-                applyRope(q, pos, hd, config.n_head, config.rope_theta);
-                applyRope(k, pos, hd, config.n_head_kv, config.rope_theta);
+                applyRope(q, pos, hd, config.n_head, config.rope_theta, config.rope_dim_count);
+                applyRope(k, pos, hd, config.n_head_kv, config.rope_theta, config.rope_dim_count);
             }
             cache.store(layer, pos, k, v);
 
@@ -880,7 +1202,7 @@ pub fn forwardIncremental(
                 const gate_exps = lookup(bundle, "blk.{d}.ffn_gate_exps.weight", .{layer}) orelse return error.MissingTensor;
                 const up_exps = lookup(bundle, "blk.{d}.ffn_up_exps.weight", .{layer}) orelse return error.MissingTensor;
                 const down_exps = lookup(bundle, "blk.{d}.ffn_down_exps.weight", .{layer}) orelse return error.MissingTensor;
-                try moeFfn(a, normed, router, gate_exps, up_exps, down_exps, config, residual);
+                try moeFfn(a, normed, router, gate_exps, up_exps, down_exps, config, residual, layer, null);
             } else {
                 const fc_w = lookup2(bundle, "blocks.{d}.mlp.fc.weight", "blk.{d}.ffn_up.weight", .{layer}) orelse return error.MissingTensor;
                 const proj_w = lookup2(bundle, "blocks.{d}.mlp.proj.weight", "blk.{d}.ffn_down.weight", .{layer}) orelse return error.MissingTensor;
@@ -1049,7 +1371,11 @@ pub fn generate(
     defer history.deinit(allocator);
     try history.appendSlice(allocator, prompt);
 
-    var logits = try forwardIncremental(allocator, bundle, config, &cache, prompt, .{});
+    const has_ssm = config.ssm_d_inner > 0;
+    var logits = if (has_ssm)
+        try forwardLogits(allocator, bundle, prompt, config, .{})
+    else
+        try forwardIncremental(allocator, bundle, config, &cache, prompt, .{});
     defer allocator.free(logits);
     var rng: u64 = sampling.seed;
     var step: usize = 0;
@@ -1062,8 +1388,12 @@ pub fn generate(
         try history.append(allocator, next);
         if (step + 1 < n_new) {
             allocator.free(logits);
-            const one = [_]usize{next};
-            logits = try forwardIncremental(allocator, bundle, config, &cache, &one, .{});
+            if (has_ssm) {
+                logits = try forwardLogits(allocator, bundle, history.items, config, .{});
+            } else {
+                const one = [_]usize{next};
+                logits = try forwardIncremental(allocator, bundle, config, &cache, &one, .{});
+            }
         }
     }
     return .{
@@ -1325,11 +1655,11 @@ fn addTestTensor(bundle: *wsp.Bundle, name: []const u8, shape: []const usize, va
 test "rope is identity at position 0 and preserves norms" {
     const original = [_]f32{ 0.3, -0.7, 1.1, 0.2, -0.4, 0.9, 0.5, -0.1 };
     var at_zero = original;
-    applyRope(&at_zero, 0, 4, 2, 10000.0);
+    applyRope(&at_zero, 0, 4, 2, 10000.0, 0);
     for (original, at_zero) |a, b| try std.testing.expectApproxEqAbs(a, b, 1e-6);
 
     var rotated = original;
-    applyRope(&rotated, 7, 4, 2, 10000.0);
+    applyRope(&rotated, 7, 4, 2, 10000.0, 0);
     var before: f64 = 0;
     var after: f64 = 0;
     for (original) |x| before += @as(f64, x) * x;
@@ -1339,7 +1669,7 @@ test "rope is identity at position 0 and preserves norms" {
 
 test "rope rotates each pair by theta^(-2i/d)" {
     var v = [_]f32{ 1, 0, 0, 0 };
-    applyRope(&v, 1, 4, 1, 10000.0);
+    applyRope(&v, 1, 4, 1, 10000.0, 0);
     // i=0: freq = 1, angle = 1; pair (0,2) rotates by (cos 1, sin 1).
     try std.testing.expectApproxEqAbs(@as(f32, @floatCast(@cos(1.0))), v[0], 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, @floatCast(@sin(1.0))), v[2], 1e-6);
@@ -1348,7 +1678,7 @@ test "rope rotates each pair by theta^(-2i/d)" {
 
     // Second head is rotated independently, same formula.
     var two = [_]f32{ 0, 0, 0, 0, 1, 0, 0, 0 };
-    applyRope(&two, 1, 4, 2, 10000.0);
+    applyRope(&two, 1, 4, 2, 10000.0, 0);
     try std.testing.expectApproxEqAbs(@as(f32, @floatCast(@cos(1.0))), two[4], 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, @floatCast(@sin(1.0))), two[6], 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 0), two[5], 1e-6);
@@ -1360,23 +1690,23 @@ test "rope dot product depends only on relative position" {
 
     var qa = q0;
     var ka = k0;
-    applyRope(&qa, 3, 4, 1, 10000.0);
-    applyRope(&ka, 7, 4, 1, 10000.0);
+    applyRope(&qa, 3, 4, 1, 10000.0, 0);
+    applyRope(&ka, 7, 4, 1, 10000.0, 0);
     var dot_a: f32 = 0;
     for (qa, ka) |a, b| dot_a += a * b;
 
     // Shift both positions by the same offset: dot product is unchanged.
     var qb = q0;
     var kb = k0;
-    applyRope(&qb, 11, 4, 1, 10000.0);
-    applyRope(&kb, 15, 4, 1, 10000.0);
+    applyRope(&qb, 11, 4, 1, 10000.0, 0);
+    applyRope(&kb, 15, 4, 1, 10000.0, 0);
     var dot_b: f32 = 0;
     for (qb, kb) |a, b| dot_b += a * b;
     try std.testing.expectApproxEqAbs(dot_a, dot_b, 1e-5);
 
     // A different relative distance changes the dot product.
     var kc = k0;
-    applyRope(&kc, 8, 4, 1, 10000.0);
+    applyRope(&kc, 8, 4, 1, 10000.0, 0);
     var dot_c: f32 = 0;
     for (qa, kc) |a, b| dot_c += a * b;
     try std.testing.expect(@abs(dot_a - dot_c) > 1e-3);

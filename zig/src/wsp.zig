@@ -21,6 +21,12 @@ pub const META_KEYS = [_][]const u8{
     "expert_count",
     "expert_used_count",
     "expert_ff",
+    "ssm_inner_size",
+    "ssm_state_size",
+    "ssm_time_step_rank",
+    "ssm_group_count",
+    "ssm_conv_kernel",
+    "rope_dimension_count",
 };
 
 pub const Tensor = struct {
@@ -263,6 +269,12 @@ pub fn loadGGUF(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !Bun
         .{ .gguf = "expert_count", .wsp = "expert_count" },
         .{ .gguf = "expert_used_count", .wsp = "expert_used_count" },
         .{ .gguf = "expert_feed_forward_length", .wsp = "expert_ff" },
+        .{ .gguf = "ssm.inner_size", .wsp = "ssm_inner_size" },
+        .{ .gguf = "ssm.state_size", .wsp = "ssm_state_size" },
+        .{ .gguf = "ssm.time_step_rank", .wsp = "ssm_time_step_rank" },
+        .{ .gguf = "ssm.group_count", .wsp = "ssm_group_count" },
+        .{ .gguf = "ssm.conv_kernel", .wsp = "ssm_d_conv" },
+        .{ .gguf = "rope.dimension_count", .wsp = "rope_dimension_count" },
     };
     for (mapping) |item| {
         const key = try std.fmt.allocPrint(allocator, "{s}.{s}", .{ arch, item.gguf });

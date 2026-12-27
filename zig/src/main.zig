@@ -330,11 +330,16 @@ pub fn main(init: std.process.Init) !void {
             for (ids, 0..) |id, i| as_f32[i] = @floatFromInt(id);
             break :blk as_f32;
         } else try parseVector(allocator, input_text);
+        var router_cap = transformer.RouterCapture.init(allocator);
+        defer router_cap.deinit();
+        transformer.active_router_capture = &router_cap;
         const result = runProbe(allocator, &bundle, input, top_k, max_passes) catch |err| {
+            transformer.active_router_capture = null;
             const msg = try std.fmt.allocPrint(allocator, "probe failed: {s}\n", .{@errorName(err)});
             try writeErr(io, msg);
             std.process.exit(2);
         };
+        transformer.active_router_capture = null;
         if (hasFlag(args, "--json")) {
             var payload = std.ArrayList(u8).empty;
             defer payload.deinit(allocator);
@@ -343,7 +348,38 @@ pub fn main(init: std.process.Init) !void {
                 if (i > 0) try payload.append(allocator, ',');
                 try appendFmt(allocator, &payload, "{d}", .{v});
             }
-            try appendFmt(allocator, &payload, "],\"predicted\":{d},\"entropy\":{d},\"margin\":{d},\"passes\":{d},\"tokens\":{d}}}", .{ result.behavior.predicted, result.behavior.entropy, result.behavior.margin, result.passes, result.tokens });
+            try appendFmt(allocator, &payload, "],\"predicted\":{d},\"entropy\":{d},\"margin\":{d},\"passes\":{d},\"tokens\":{d}", .{ result.behavior.predicted, result.behavior.entropy, result.behavior.margin, result.passes, result.tokens });
+            if (router_cap.items.items.len > 0) {
+                try payload.appendSlice(allocator, ",\"router\":[");
+                // keep last capture per layer
+                var emitted: usize = 0;
+                var li: usize = 0;
+                while (li < 256) : (li += 1) {
+                    // find last entry for this layer
+                    var last_idx: ?usize = null;
+                    for (router_cap.items.items, 0..) |rc, idx| {
+                        if (rc.layer == li) last_idx = idx;
+                    }
+                    if (last_idx) |idx| {
+                        const rc = router_cap.items.items[idx];
+                        if (emitted > 0) try payload.append(allocator, ',');
+                        try appendFmt(allocator, &payload, "{{\"layer\":{d},\"experts\":[", .{rc.layer});
+                        for (0..rc.n) |j| {
+                            if (j > 0) try payload.append(allocator, ',');
+                            try appendFmt(allocator, &payload, "{d}", .{rc.experts[j]});
+                        }
+                        try payload.appendSlice(allocator, "],\"weights\":[");
+                        for (0..rc.n) |j| {
+                            if (j > 0) try payload.append(allocator, ',');
+                            try appendFmt(allocator, &payload, "{d}", .{rc.weights[j]});
+                        }
+                        try payload.appendSlice(allocator, "]}");
+                        emitted += 1;
+                    }
+                }
+                try payload.appendSlice(allocator, "]");
+            }
+            try payload.appendSlice(allocator, "}");
             try writeOut(io, payload.items);
             try writeOut(io, "\n");
         } else {
