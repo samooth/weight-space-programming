@@ -57,7 +57,7 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 ## Ops / repo
 
 - [ ] Estrategia de ramas: `main` estable, `zig-native` experimental.
-- [ ] CI para `zig build test` y `parity.sh`.
+- [x] CI para `zig build test` y `parity.sh` (matriz Zig 0.16.0 / 0.17.0).
 
 ## En curso
 
