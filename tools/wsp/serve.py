@@ -45,7 +45,7 @@ from .stats import bundle_stats
 from .util import to_jsonable, write_text
 
 
-SUPPORTED_SUFFIXES = {".json", ".npz", ".safetensors", ".pt", ".pth", ".bin", ".npy"}
+SUPPORTED_SUFFIXES = {".json", ".npz", ".safetensors", ".pt", ".pth", ".bin", ".npy", ".gguf"}
 
 _EVENT_LOCK = threading.Lock()
 _EVENT_QUEUES: List["queue.Queue[Dict[str, Any]]"] = []
@@ -515,6 +515,44 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                     },
                 )
                 return
+            if route == "/api/gguf":
+                from .gguf import open_gguf
+
+                root, relative = self._model_params(query)
+                path = _resolve_model(self.roots, root, relative)
+                index = open_gguf(path)
+                limit = max(0, min(int(query.get("limit", "200")), 5000))
+                offset = max(0, int(query.get("offset", "0")))
+                names = list(index.tensors)
+                selected = names[offset : offset + limit]
+                tensors = []
+                for name in selected:
+                    info = index.tensors[name]
+                    tensors.append(
+                        {
+                            "name": name,
+                            "shape": list(info.np_shape),
+                            "gguf_dims": list(info.dims),
+                            "dtype": info.type_name,
+                            "ggml_type_id": info.type_id,
+                            "nbytes": info.nbytes,
+                            "n_elements": info.n_elements,
+                            "shard": Path(info.shard_source).name,
+                        }
+                    )
+                payload = {
+                    "root": root,
+                    "path": relative,
+                    "summary": index.summary(),
+                    "tensors": tensors,
+                    "offset": offset,
+                    "limit": limit,
+                    "total_tensors": len(names),
+                }
+                if query.get("metadata") == "1":
+                    payload["metadata"] = to_jsonable(index.metadata)
+                self._send_json(HTTPStatus.OK, payload)
+                return
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
         except WspError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -900,6 +938,49 @@ class WspRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(
                     HTTPStatus.OK,
                     {"root": root, "path": relative, "result": result.to_dict()},
+                )
+                return
+            if route == "/api/jspace":
+                from .jspace import jacobian_dot, suggest_directions
+
+                root = int(body.get("root", 0))
+                relative = _safe_relative(body.get("path", ""))
+                bundle = _load_model(self.roots, root, relative)
+                input_value = body.get("input")
+                if input_value is None:
+                    inputs = body.get("inputs")
+                    if isinstance(inputs, list) and inputs:
+                        input_value = inputs[0]
+                if input_value is None:
+                    raise WspError("input is required")
+                result = probe_bundle(
+                    bundle,
+                    input_value,
+                    capture=["jacobian", "behavior", "logits"],
+                    activation=str(body.get("activation", "relu")),
+                    top_k=int(body.get("top_k", 5)),
+                    labels=body.get("labels"),
+                    max_capture_elements=max(
+                        1, min(int(body.get("max_capture_elements", 200_000)), 1_000_000)
+                    ),
+                    max_passes=body.get("max_passes"),
+                    use_cache=bool(body.get("cache", False)),
+                )
+                delta = body.get("delta")
+                if delta is None:
+                    analysis = suggest_directions(result.to_dict(), top_k=int(body.get("suggest", 3)))
+                else:
+                    analysis = jacobian_dot(result.to_dict(), delta)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "root": root,
+                        "path": relative,
+                        "input": result.input,
+                        "behavior": result.behavior,
+                        "budget_used": result.budget_used,
+                        "jspace": analysis,
+                    },
                 )
                 return
             if route == "/api/probe":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import tempfile
 import threading
 import unittest
@@ -19,6 +20,33 @@ sys.path.insert(0, str(TOOLS))
 
 from wsp.io import save_bundle, TensorBundle  # noqa: E402
 from wsp.serve import create_server  # noqa: E402
+
+
+def _gguf_str(text: str) -> bytes:
+    raw = text.encode()
+    return struct.pack("<Q", len(raw)) + raw
+
+
+def write_tiny_gguf(path: Path) -> None:
+    tensors = [
+        ("layer1.weight", (3, 4), 0, np.arange(12, dtype="<f4").tobytes()),
+        ("layer1.bias", (4,), 0, np.arange(4, dtype="<f4").tobytes()),
+    ]
+    out = bytearray(b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", len(tensors)) + struct.pack("<Q", 2))
+    out += _gguf_str("general.alignment") + struct.pack("<I", 4) + struct.pack("<I", 32)
+    out += _gguf_str("general.architecture") + struct.pack("<I", 8) + _gguf_str("tiny")
+    offset = 0
+    for name, dims, type_id, raw in tensors:
+        out += _gguf_str(name) + struct.pack("<I", len(dims))
+        for dim in dims:
+            out += struct.pack("<Q", dim)
+        out += struct.pack("<I", type_id) + struct.pack("<Q", offset)
+        offset += len(raw)
+    while len(out) % 32:
+        out += b"\x00"
+    for _, _, _, raw in tensors:
+        out += raw
+    path.write_bytes(out)
 
 
 def tiny_bundle() -> TensorBundle:
@@ -49,6 +77,7 @@ class ServerTests(unittest.TestCase):
         edited.tensors["layer1.weight"] = edited.tensors["layer1.weight"].copy()
         edited.tensors["layer1.weight"][0, 1] = -0.1
         save_bundle(edited, self.root / "edited.json")
+        write_tiny_gguf(self.root / "model.gguf")
         self.output = self.dir / "out"
         self.output.mkdir()
         self.server = create_server(
@@ -88,7 +117,8 @@ class ServerTests(unittest.TestCase):
         health = self._get("/api/health")
         self.assertEqual(health["status"], "ok")
         models = self._get("/api/models")["models"]
-        self.assertEqual(len(models), 2)
+        self.assertEqual(len(models), 3)
+        self.assertTrue(any(model["path"] == "model.gguf" for model in models))
 
     def test_manifest_and_tensor_slice(self) -> None:
         manifest = self._get("/api/model?root=0&path=base.json")["manifest"]
@@ -221,6 +251,40 @@ class ServerTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertIn("delivered", result)
+
+    def test_gguf_summary(self) -> None:
+        data = self._get("/api/gguf?root=0&path=model.gguf&limit=10")
+        self.assertEqual(data["summary"]["format"], "gguf")
+        self.assertEqual(data["summary"]["n_tensors"], 2)
+        self.assertEqual(data["summary"]["n_shards"], 1)
+        names = [tensor["name"] for tensor in data["tensors"]]
+        self.assertEqual(names, ["layer1.weight", "layer1.bias"])
+        self.assertEqual(data["tensors"][0]["shape"], [4, 3])
+        self.assertEqual(data["tensors"][0]["gguf_dims"], [3, 4])
+
+    def test_jspace_endpoint(self) -> None:
+        status, result = self._post(
+            "/api/jspace",
+            {"root": 0, "path": "base.json", "input": [1, 0, -1], "suggest": 2, "max_passes": 7},
+            self.csrf,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["jspace"]["tool"], "wsp-jspace")
+        self.assertGreaterEqual(len(result["jspace"]["directions"]), 1)
+        direction = result["jspace"]["directions"][0]
+        self.assertIn("singular_value", direction)
+        self.assertEqual(len(direction["direction"]), 3)
+        self.assertLessEqual(result["budget_used"]["passes"], 7)
+        self.assertGreater(result["budget_used"]["passes"], 0)
+
+        status, dot = self._post(
+            "/api/jspace",
+            {"root": 0, "path": "base.json", "input": [1, 0, -1], "delta": [0.1, 0, 0], "max_passes": 7},
+            self.csrf,
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("predicted_logit_delta", dot["jspace"])
+        self.assertEqual(len(dot["jspace"]["predicted_logit_delta"]), 2)
 
 
 if __name__ == "__main__":

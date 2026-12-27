@@ -171,6 +171,26 @@ class AuditAgainstTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(_json.loads(buffer.getvalue())["status"], "pass")
 
+    def test_against_real_manifest_shapes(self) -> None:
+        from wsp.audit import audit_against, tensor_hashes
+
+        bundle = load_bundle(TOOLS / "examples" / "tiny_loop_mlp.json")
+        hashes = tensor_hashes(bundle)
+        # Dict keyed by tensor name (common published-manifest shape).
+        dict_manifest = {
+            "tensors": {name: {"sha256_bytes": item["sha256_bytes"]} for name, item in hashes.items()}
+        }
+        report = audit_against(bundle, dict_manifest)
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["summary"]["modified"], 0)
+
+        # Alias key "sha256" accepted; one modified entry should fail.
+        list_manifest = {"tensors": [{"name": name, "sha256": item["sha256"]} for name, item in hashes.items()]}
+        list_manifest["tensors"][0]["sha256"] = "sha256:" + "0" * 64
+        report = audit_against(bundle, list_manifest)
+        self.assertEqual(report["status"], "fail")
+        self.assertEqual(report["summary"]["modified"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

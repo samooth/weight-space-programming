@@ -38,7 +38,7 @@ MCP, presupuestos exactos por tokenizer, renders en streaming, UI/UX del tutoria
 
 - [x] Sharded GGUF en Python (`open_gguf` multi-archivo; verificado con `tests.test_gguf`).
 - [ ] MIME de `.md` en el servidor (config del host).
-- [ ] Endpoints `/api/gguf` y `/api/jspace` en `wsp serve`.
+- [x] Endpoints `/api/gguf` y `/api/jspace` en `wsp serve`.
 - [ ] Más tests de `audit --against` con manifiestos reales.
 
 ## Investigación
